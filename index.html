@@ -146,6 +146,8 @@
   .day input:focus{border-color:#3ddc9755}
   .sfoot{margin-top:14px;display:flex;gap:8px}
   .sfoot .btn{margin-top:0}
+  .day input:disabled{opacity:.7;color:#9aa6b4;background:#0c1116}
+  .hrow .hw{font-size:13px;color:#9aa6b4;letter-spacing:.02em}
   .note{margin:14px 4px 0;font-size:11.5px;color:#55606d;line-height:1.5}
 </style>
 </head>
@@ -214,6 +216,11 @@
   <div class="hist">
     <div class="hhead"><span>Recent</span><button id="hclear">clear</button></div>
     <div id="hist"><div class="empty">Nothing yet</div></div>
+  </div>
+
+  <div class="hist">
+    <div class="hhead"><span>CPM weeks</span><button id="wksClear">clear</button></div>
+    <div id="wks"><div class="empty">No completed weeks yet</div></div>
   </div>
   <div class="note" id="note"></div>
 </div>
@@ -795,50 +802,71 @@ function weekStart(d){
 }
 function ymd(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function cpmStore(){ try{ return JSON.parse(localStorage.getItem(CPM_KEY) || '{}'); }catch(e){ return {}; } }
-function cpmSave(){ try{ localStorage.setItem(CPM_KEY, JSON.stringify(cpmDb)); }catch(e){} }
+function cpmSave(){
+  try{
+    const keys = Object.keys(cpmDb).sort();
+    while(keys.length > 60){ delete cpmDb[keys.shift()]; }   /* keep it bounded */
+    localStorage.setItem(CPM_KEY, JSON.stringify(cpmDb));
+  }catch(e){}
+}
+function weekAvg(vals){
+  const v = (vals || []).filter(function(x){ return x !== null && x !== undefined && x !== ''; }).map(Number);
+  if(!v.length) return null;
+  return v.reduce(function(a,b){ return a+b; }, 0) / v.length;
+}
+function fmtAvg(a){ return (a === null || a === undefined) ? '—' : String(Math.round(a * 10) / 10); }
+function wkLabel(key){
+  const d = new Date(key + 'T00:00:00');
+  const e = new Date(d.getTime()); e.setDate(e.getDate() + 6);
+  const o = {day:'numeric', month:'short'};
+  return 'Sun ' + d.toLocaleDateString([], o) + ' – Sat ' + e.toLocaleDateString([], o);
+}
 
 const week = weekStart(new Date());
 const weekKey = ymd(week);
 const cpmDb = cpmStore();
-if(!Array.isArray(cpmDb[weekKey])) cpmDb[weekKey] = [null,null,null,null,null,null,null];
+let viewKey = weekKey;
 
-function cpmVals(){ return cpmDb[weekKey]; }
-function cpmEntries(){
-  return cpmVals().filter(function(x){ return x !== null && x !== undefined && x !== ''; }).map(Number);
+function cpmVals(){
+  if(viewKey === weekKey && !Array.isArray(cpmDb[weekKey])) cpmDb[weekKey] = [null,null,null,null,null,null,null];
+  return Array.isArray(cpmDb[viewKey]) ? cpmDb[viewKey] : [null,null,null,null,null,null,null];
 }
-function cpmAverage(){
-  const v = cpmEntries();
-  if(!v.length) return null;
-  return v.reduce(function(a,b){ return a+b; }, 0) / v.length;
-}
-function fmtAvg(a){ return (a === null) ? '—' : String(Math.round(a * 10) / 10); }
+function cpmAverageFor(k){ return weekAvg(Array.isArray(cpmDb[k]) ? cpmDb[k] : []); }
+function cpmAverage(){ return cpmAverageFor(weekKey); }
 
-function cpmRender(){
-  const avg = cpmAverage(), n = cpmEntries().length;
-  const btnVal = document.getElementById('cpmBtnVal');
-  btnVal.textContent = fmtAvg(avg);
-  btnVal.classList.toggle('none', avg === null);
+function cpmRenderButton(){
+  const avg = cpmAverage();
+  const el = document.getElementById('cpmBtnVal');
+  el.textContent = fmtAvg(avg);
+  el.classList.toggle('none', avg === null);
+}
+
+function cpmRenderSheet(){
+  const vals = cpmVals();
+  const avg = weekAvg(vals);
+  const n = vals.filter(function(x){ return x !== null && x !== undefined && x !== ''; }).length;
   document.getElementById('cpmAvg').textContent = fmtAvg(avg);
-  document.getElementById('cpmAvgSub').textContent = avg === null
+  document.getElementById('cpmAvgSub').textContent = (avg === null)
     ? 'enter a daily CPM below'
     : 'average · ' + n + ' of 7 days';
-  const last = new Date(week.getTime()); last.setDate(last.getDate() + 6);
-  const o = {day:'numeric', month:'short'};
-  document.getElementById('cpmRange').textContent =
-    'Sun ' + week.toLocaleDateString([], o) + ' – Sat ' + last.toLocaleDateString([], o);
+  document.getElementById('cpmRange').textContent = wkLabel(viewKey) + (viewKey === weekKey ? '  ·  this week' : '  ·  completed');
+  document.getElementById('cpmClear').style.display = (viewKey === weekKey) ? '' : 'none';
 }
 
 function cpmBuild(){
   const box = document.getElementById('cpmDays');
+  const base = new Date(viewKey + 'T00:00:00');
   const today = new Date().toDateString();
+  const vals = cpmVals();
+  const ro = (viewKey !== weekKey);
   box.innerHTML = DOW_SHORT.map(function(name, i){
-    const d = new Date(week.getTime()); d.setDate(d.getDate() + i);
-    const val = cpmVals()[i];
+    const d = new Date(base.getTime()); d.setDate(d.getDate() + i);
+    const val = vals[i];
     const cls = 'day' + (d.toDateString() === today ? ' today' : '');
     return '<label class="' + cls + '">' +
              '<span class="dl">' + name + '<span class="dd">' + d.getDate() + '</span></span>' +
-             '<input data-i="' + i + '" inputmode="numeric" maxlength="3" placeholder="000" value="' +
-               (val === null || val === undefined ? '' : val) + '">' +
+             '<input data-i="' + i + '" inputmode="numeric" maxlength="3" placeholder="000"' +
+               (ro ? ' disabled' : '') + ' value="' + (val === null || val === undefined ? '' : val) + '">' +
            '</label>';
   }).join('');
 
@@ -849,7 +877,8 @@ function cpmBuild(){
       const i = Number(inp.dataset.i);
       cpmVals()[i] = (v === '') ? null : Number(v);
       cpmSave();
-      cpmRender();
+      cpmRenderSheet();
+      cpmRenderButton();
       if(v.length === 3){
         const next = box.querySelector('input[data-i="' + (i + 1) + '"]');
         if(next){ next.focus(); if(next.select) next.select(); } else { inp.blur(); }
@@ -859,29 +888,57 @@ function cpmBuild(){
   });
 }
 
-function cpmOpen(){
-  cpmBuild(); cpmRender();
+function cpmPast(){
+  return Object.keys(cpmDb)
+    .filter(function(k){ return k < weekKey && cpmAverageFor(k) !== null; })
+    .sort(function(a,b){ return a < b ? 1 : -1; })
+    .slice(0, 10)
+    .map(function(k){ return {k: k, avg: cpmAverageFor(k)}; });
+}
+
+function drawWeeks(){
+  const box = document.getElementById('wks');
+  const list = cpmPast();
+  if(!list.length){ box.innerHTML = '<div class="empty">No completed weeks yet</div>'; return; }
+  box.innerHTML = list.map(function(w){
+    return '<div class="hrow" data-wk="' + w.k + '"><span class="hw">' + wkLabel(w.k) + '</span>' +
+           '<span class="hc">' + fmtAvg(w.avg) + '</span><span class="sp">›</span></div>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('.hrow'), function(r){
+    r.onclick = function(){ cpmOpen(r.dataset.wk); };
+  });
+}
+
+function cpmOpen(k){
+  viewKey = (k && cpmDb[k]) ? k : weekKey;
+  cpmBuild(); cpmRenderSheet();
   document.getElementById('cpmModal').classList.add('show');
 }
 function cpmClose(){
   document.getElementById('cpmModal').classList.remove('show');
-  cpmRender();
+  viewKey = weekKey;
+  cpmRenderButton(); drawWeeks();
 }
 
-document.getElementById('cpmBtn').onclick = cpmOpen;
+document.getElementById('cpmBtn').onclick = function(){ cpmOpen(); };
 document.getElementById('cpmClose').onclick = cpmClose;
 document.getElementById('cpmModal').addEventListener('click', function(e){
   if(e.target.id === 'cpmModal') cpmClose();
 });
 document.getElementById('cpmClear').onclick = function(){
   cpmDb[weekKey] = [null,null,null,null,null,null,null];
-  cpmSave(); cpmBuild(); cpmRender();
+  cpmSave(); cpmBuild(); cpmRenderSheet(); cpmRenderButton(); drawWeeks();
+};
+document.getElementById('wksClear').onclick = function(){
+  Object.keys(cpmDb).forEach(function(k){ if(k < weekKey) delete cpmDb[k]; });
+  cpmSave(); drawWeeks();
 };
 document.addEventListener('keydown', function(e){
   if(e.key === 'Escape') cpmClose();
 });
 
-cpmRender();
+cpmRenderButton();
+drawWeeks();
 
 window.CD = { parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
               cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
