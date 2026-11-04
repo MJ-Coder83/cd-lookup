@@ -159,6 +159,7 @@
            border-radius:12px;padding:10px;font-size:12.5px;cursor:pointer}
   .noteadd:active{background:#141a20}
   .hrow .np{background:none;border:0;color:var(--warn);font-size:13px;cursor:pointer;padding:0 2px;margin-left:6px}
+  .hrow .np.empty{color:#3d4753}
   .nta{width:100%;min-height:110px;resize:vertical;background:#0f1419;border:1px solid #2b3540;
        border-radius:13px;color:var(--txt);font-size:15px;line-height:1.45;font-family:inherit;
        padding:12px;outline:none;margin-top:14px}
@@ -428,7 +429,8 @@ function drawHist(){
     const note = noteFor(x.k);
     return '<div class="hrow" data-k="' + x.k + '"><span class="hl">MA' + x.k + '</span>' +
            '<span class="ht">' + timeAgo(x.t) + '</span>' +
-           (note ? '<button class="np" data-nk="' + x.k + '" title="Note">✎</button>' : '') +
+           '<button class="np' + (note ? '' : ' empty') + '" data-nk="' + x.k +
+             '" title="' + (note ? 'Edit note' : 'Add note') + '">✎</button>' +
            '<span class="hc">' + x.c + '</span><span class="sp">🔊</span></div>';
   }).join('');
   Array.prototype.forEach.call(el.hist.querySelectorAll('.hrow'), function(row){
