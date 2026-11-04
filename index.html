@@ -148,6 +148,21 @@
   .sfoot .btn{margin-top:0}
   .day input:disabled{opacity:.7;color:#9aa6b4;background:#0c1116}
   .hrow .hw{font-size:13px;color:#9aa6b4;letter-spacing:.02em}
+  .notice{margin-top:10px}
+  .notecard{display:flex;gap:10px;align-items:flex-start;background:#1b2530;border:1px solid #33401f;
+            border-left:3px solid var(--warn);border-radius:13px;padding:11px 13px;font-size:13.5px;
+            color:#dbe3ec;line-height:1.45}
+  .notecard .ni{color:var(--warn);font-size:14px;line-height:1.3}
+  .notecard .nt{flex:1;white-space:pre-wrap;word-break:break-word}
+  .notecard .ne{background:none;border:0;color:var(--dim);font-size:12px;cursor:pointer;padding:0 2px}
+  .noteadd{margin-top:10px;width:100%;background:transparent;border:1px dashed #2b3540;color:#6f7b8a;
+           border-radius:12px;padding:10px;font-size:12.5px;cursor:pointer}
+  .noteadd:active{background:#141a20}
+  .hrow .np{background:none;border:0;color:var(--warn);font-size:13px;cursor:pointer;padding:0 2px;margin-left:6px}
+  .nta{width:100%;min-height:110px;resize:vertical;background:#0f1419;border:1px solid #2b3540;
+       border-radius:13px;color:var(--txt);font-size:15px;line-height:1.45;font-family:inherit;
+       padding:12px;outline:none;margin-top:14px}
+  .nta:focus{border-color:#3ddc9755}
   #hist,#wks{max-height:44vh;overflow:auto;-webkit-overflow-scrolling:touch;
              border-radius:13px;scrollbar-width:thin}
   .note{margin:14px 4px 0;font-size:11.5px;color:#55606d;line-height:1.5}
@@ -174,6 +189,8 @@
     <div class="sub" id="sub">Type or say a location number</div>
     <div class="chips" id="chips"></div>
   </div>
+
+  <div class="notice" id="noteArea"></div>
 
   <div class="toggles">
     <button class="tgl" id="tListen">Keep listening</button>
@@ -239,6 +256,23 @@
     <div class="savg"><b id="cpmAvg">—</b><span id="cpmAvgSub">enter a daily CPM below</span></div>
     <div class="days" id="cpmDays"></div>
     <div class="sfoot"><button class="btn" id="cpmClear">Clear week</button></div>
+  </div>
+</div>
+
+<div class="modal" id="noteModal">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Location note">
+    <div class="shead">
+      <div>
+        <div class="stitle">Location note</div>
+        <div class="ssub" id="noteSub">MA000</div>
+      </div>
+      <button class="sx" id="noteClose" aria-label="Close">✕</button>
+    </div>
+    <textarea class="nta" id="noteInput" placeholder="Nearest printer, location name, waypoint, anything you need to remember…"></textarea>
+    <div class="sfoot">
+      <button class="btn" id="noteDelete">Delete</button>
+      <button class="btn" id="noteSave" style="border-color:#3ddc9766;color:#3ddc97">Save note</button>
+    </div>
   </div>
 </div>
 
@@ -391,12 +425,17 @@ function drawHist(){
   const h = histGet().slice(0,50);
   if(!h.length){ el.hist.innerHTML = '<div class="empty">Nothing yet</div>'; return; }
   el.hist.innerHTML = h.map(function(x){
+    const note = noteFor(x.k);
     return '<div class="hrow" data-k="' + x.k + '"><span class="hl">MA' + x.k + '</span>' +
            '<span class="ht">' + timeAgo(x.t) + '</span>' +
+           (note ? '<button class="np" data-nk="' + x.k + '" title="Note">✎</button>' : '') +
            '<span class="hc">' + x.c + '</span><span class="sp">🔊</span></div>';
   }).join('');
   Array.prototype.forEach.call(el.hist.querySelectorAll('.hrow'), function(row){
     row.onclick = function(){ setInput(row.dataset.k); render(true); };
+  });
+  Array.prototype.forEach.call(el.hist.querySelectorAll('.np'), function(b){
+    b.onclick = function(ev){ ev.stopPropagation(); noteOpen(b.dataset.nk); };
   });
 }
 
@@ -409,6 +448,7 @@ function render(spoken){
     el.out.className = 'out idle'; el.cd.textContent = '—';
     el.sub.textContent = 'Type or say a location number';
     state.key = state.cd = null;
+    drawNoteArea();
     return;
   }
   const key = pad3(raw);
@@ -420,10 +460,12 @@ function render(spoken){
     el.cd.textContent = cd;
     el.sub.textContent = 'MA' + key;
     histQueue(key, cd, !!spoken);
+    drawNoteArea();
     if(spoken) speakRow(key, cd);
     return;
   }
   state.cd = null;
+  drawNoteArea();
   el.out.className = 'out miss';
   el.cd.textContent = 'Not on the sheet';
   el.sub.textContent = 'MA' + key + ' isn’t listed';
@@ -774,6 +816,12 @@ el.tPad.classList.toggle('on', state.pad);
 el.pad.classList.toggle('show', state.pad);
 drawHist();
 el.badge.textContent = KEYS.length + ' rows';
+/* off the production host, say so loudly — this is a preview build */
+if(location.hostname !== 'mj-coder83.github.io'){
+  el.badge.textContent = 'PREVIEW';
+  el.badge.style.color = '#ffb454';
+  el.badge.style.borderColor = '#ffb45455';
+}
 
 const notes = [];
 if(!SR) notes.push('Voice input isn’t available in this browser — on iPhone tap the 🎤 key on the keyboard, or type the number.');
@@ -792,6 +840,65 @@ render();
 if('serviceWorker' in navigator){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('./sw.js').catch(function(){}); });
 }
+
+/* ---------- location notes ---------- */
+const NOTES_KEY = 'cd.notes';
+function notesGet(){ try{ return JSON.parse(localStorage.getItem(NOTES_KEY) || '{}'); }catch(e){ return {}; } }
+function notesSave(n){ try{ localStorage.setItem(NOTES_KEY, JSON.stringify(n)); }catch(e){} }
+function noteFor(k){ const n = notesGet(); return (n[k] || '').trim(); }
+let noteKey = null;
+
+function drawNoteArea(){
+  const area = document.getElementById('noteArea');
+  if(!area) return;
+  const k = state.key;
+  if(!k || state.cd === null || state.cd === undefined){ area.innerHTML = ''; return; }
+  const txt = noteFor(k);
+  if(txt){
+    area.innerHTML = '<div class="notecard"><span class="ni">✎</span><span class="nt"></span>' +
+                     '<button class="ne" id="noteEditBtn">edit</button></div>';
+    area.querySelector('.nt').textContent = txt;
+    document.getElementById('noteEditBtn').onclick = function(){ noteOpen(k); };
+  } else {
+    area.innerHTML = '<button class="noteadd" id="noteAddBtn">＋ Add a note for MA' + k + '</button>';
+    document.getElementById('noteAddBtn').onclick = function(){ noteOpen(k); };
+  }
+}
+
+function noteOpen(k){
+  if(!k) return;
+  noteKey = k;
+  document.getElementById('noteSub').textContent = 'MA' + k + (DATA[k] ? '  ·  CD ' + DATA[k] : '');
+  document.getElementById('noteInput').value = noteFor(k);
+  document.getElementById('noteModal').classList.add('show');
+  setTimeout(function(){ const t = document.getElementById('noteInput'); if(t) t.focus(); }, 140);
+}
+function noteClose(){
+  document.getElementById('noteModal').classList.remove('show');
+  noteKey = null;
+}
+function noteCommit(){
+  if(!noteKey) return;
+  const v = document.getElementById('noteInput').value.trim();
+  const n = notesGet();
+  if(v) n[noteKey] = v; else delete n[noteKey];
+  notesSave(n);
+  const k = noteKey;
+  noteClose();
+  if(state.key === k) drawNoteArea();
+  drawHist();
+}
+
+document.getElementById('noteClose').onclick = noteClose;
+document.getElementById('noteModal').addEventListener('click', function(e){
+  if(e.target.id === 'noteModal') noteClose();
+});
+document.getElementById('noteSave').onclick = noteCommit;
+document.getElementById('noteDelete').onclick = function(){
+  if(!noteKey) return;
+  document.getElementById('noteInput').value = '';
+  noteCommit();
+};
 
 /* ---------- CPM calculator ---------- */
 const CPM_KEY = 'cd.cpm';
@@ -936,11 +1043,15 @@ document.getElementById('wksClear').onclick = function(){
   cpmSave(); drawWeeks();
 };
 document.addEventListener('keydown', function(e){
-  if(e.key === 'Escape') cpmClose();
+  if(e.key === 'Escape'){
+    if(document.getElementById('noteModal').classList.contains('show')){ noteClose(); return; }
+    cpmClose();
+  }
 });
 
 cpmRenderButton();
 drawWeeks();
+drawNoteArea();
 
 window.CD = { parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
               cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
