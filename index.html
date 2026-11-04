@@ -403,11 +403,20 @@ function histPush(key, cd){
   drawHist();
 }
 /* wait for typing to settle before recording, so 8-3-1 records MA831 once */
-let histTimer = null;
+let histTimer = null, pendingKey = null, pendingCd = null;
 function histQueue(key, cd, immediate){
-  if(histTimer){ clearTimeout(histTimer); histTimer = null; }
-  if(immediate){ histPush(key, cd); return; }
-  histTimer = setTimeout(function(){ histPush(key, cd); }, 650);
+  if(histTimer){
+    clearTimeout(histTimer);
+    histTimer = null;
+    /* a different location was waiting: record it before starting on this one */
+    if(pendingKey && pendingKey !== key) histPush(pendingKey, pendingCd);
+  }
+  if(immediate){ histPush(key, cd); pendingKey = null; return; }
+  pendingKey = key; pendingCd = cd;
+  histTimer = setTimeout(function(){
+    histPush(key, cd);
+    pendingKey = null; pendingCd = null;
+  }, 650);
 }
 function timeAgo(t){
   if(!t) return '';
@@ -815,7 +824,8 @@ function flushHist(){
   if(!histTimer) return;
   clearTimeout(histTimer);
   histTimer = null;
-  if(state.key && state.cd !== null && state.cd !== undefined) histPush(state.key, state.cd);
+  if(pendingKey){ histPush(pendingKey, pendingCd); pendingKey = null; pendingCd = null; }
+  else if(state.key && state.cd !== null && state.cd !== undefined) histPush(state.key, state.cd);
 }
 window.addEventListener('pagehide', flushHist);
 document.addEventListener('visibilitychange', function(){
