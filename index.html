@@ -807,6 +807,18 @@ document.addEventListener('visibilitychange', function(){
   if(document.visibilityState === 'visible' && state.listen) reqWake();
   if(document.visibilityState === 'visible') drawHist();
 });
+
+/* flush a pending recent-list write before the page goes away */
+function flushHist(){
+  if(!histTimer) return;
+  clearTimeout(histTimer);
+  histTimer = null;
+  if(state.key && state.cd !== null && state.cd !== undefined) histPush(state.key, state.cd);
+}
+window.addEventListener('pagehide', flushHist);
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'hidden') flushHist();
+});
 setInterval(function(){ if(!document.hidden) drawHist(); }, 30000);
 
 /* ---------- boot ---------- */
