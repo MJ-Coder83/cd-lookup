@@ -211,6 +211,10 @@
   .noteadd:active{background:#141a20}
   .hrow .np{background:none;border:0;color:var(--warn);font-size:13px;cursor:pointer;padding:0 2px;margin-left:6px}
   .hrow .np.empty{color:#3d4753}
+  .micbtn{width:44px;flex:none;border-radius:12px;border:1px solid #2b3540;background:#141c24;
+          color:#9aa6b4;font-size:17px;cursor:pointer;display:grid;place-items:center}
+  .micbtn:active{background:#1d2937}
+  .micbtn.sm{width:34px;height:34px;font-size:14px;border-radius:10px}
   .nta{width:100%;min-height:110px;resize:vertical;background:#0f1419;border:1px solid #2b3540;
        border-radius:13px;color:var(--txt);font-size:15px;line-height:1.45;font-family:inherit;
        padding:12px;outline:none;margin-top:14px}
@@ -332,6 +336,7 @@
     </div>
     <textarea class="nta" id="noteInput" placeholder="Nearest printer, location name, waypoint, anything you need to remember…"></textarea>
     <div class="sfoot">
+      <button class="micbtn" id="noteMic" title="Dictate the note">🎤</button>
       <button class="btn" id="noteDelete">Delete</button>
       <button class="btn" id="noteSave" style="border-color:#3ddc9766;color:#3ddc97">Save note</button>
     </div>
@@ -350,6 +355,7 @@
     <div class="dulist" id="duList"></div>
     <div class="durow">
       <input id="duInput" inputmode="numeric" maxlength="6" placeholder="000" autocomplete="off">
+      <button class="micbtn" id="duMic" title="Say the DU number">🎤</button>
       <button id="duAddBtn">Add</button>
     </div>
     <div class="sfoot"><button class="btn" id="duDone">Done</button></div>
@@ -938,6 +944,51 @@ function handlePhrase(text){
   setStatus('Heard “' + t + '”');
 }
 
+/* ---------- one-shot dictation into any field ---------- */
+let dictDone = false;
+function listenOnce(onText){
+  if(!SR){ setStatus('No voice engine on this device'); return; }
+  if(dictDone) return;
+  dictDone = true;
+  const wasListening = state.listen;
+  if(state.recActive) stopRec();
+  const r = new SR();
+  r.lang = 'en-GB'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 1;
+  let interim = '', timer = null, finished = false;
+  function finish(txt){
+    if(finished) return;
+    finished = true;
+    if(timer) clearTimeout(timer);
+    try{ r.stop(); }catch(e){}
+    dictDone = false;
+    if(txt) onText(txt);
+    if(wasListening && state.listen) setTimeout(function(){ if(state.listen && !state.speaking) startRec(); }, 450);
+  }
+  r.onresult = function(e){
+    let fin = '', int = '';
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const t = e.results[i][0].transcript;
+      if(e.results[i].isFinal) fin += t + ' '; else int += t + ' ';
+    }
+    if(int.trim()){
+      interim = int.trim();
+      setStatus('“' + interim + '”');
+      if(timer) clearTimeout(timer);
+      timer = setTimeout(function(){ finish(interim); }, 900);
+    }
+    if(fin.trim()) finish(fin.trim());
+  };
+  r.onerror = function(ev){
+    if(ev.error === 'not-allowed') setStatus('Mic blocked — allow Microphone');
+    finish('');
+  };
+  r.onend = function(){ if(!finished) finish(interim); };
+  try{ r.start(); setStatus('Listening…'); }catch(e){ finish(''); }
+}
+
+/* typed characters, or the digits inside a spoken phrase */
+function digitsFrom(txt){ return parsePhrase(txt) || String(txt).replace(/\D/g, ''); }
+
 /* ---------- speech in ---------- */
 function startRec(){
   if(!SR) return;
@@ -1417,6 +1468,14 @@ document.getElementById('duDone').onclick = duClose;
 document.getElementById('duModal').addEventListener('click', function(e){
   if(e.target.id === 'duModal') duClose();
 });
+document.getElementById('duMic').onclick = function(){
+  listenOnce(function(txt){
+    const inp = document.getElementById('duInput');
+    inp.value = digitsFrom(txt);
+    inp.focus();
+    setStatus('“' + txt + '” — tap Add, or say it again');
+  });
+};
 document.getElementById('duAddBtn').onclick = function(){
   const inp = document.getElementById('duInput');
   const v = inp.value.replace(/\D/g, '');
@@ -1544,6 +1603,13 @@ document.getElementById('noteClose').onclick = noteClose;
 document.getElementById('noteModal').addEventListener('click', function(e){
   if(e.target.id === 'noteModal') noteClose();
 });
+document.getElementById('noteMic').onclick = function(){
+  listenOnce(function(txt){
+    const t = document.getElementById('noteInput');
+    t.value = (t.value ? t.value.replace(/\s+$/, '') + ' ' : '') + txt;
+    t.focus();
+  });
+};
 document.getElementById('noteSave').onclick = noteCommit;
 document.getElementById('noteDelete').onclick = function(){
   if(!noteKey) return;
@@ -1627,6 +1693,7 @@ function cpmBuild(){
              '<span class="dl">' + name + '<span class="dd">' + d.getDate() + '</span></span>' +
              '<input data-i="' + i + '" inputmode="numeric" maxlength="3" placeholder="000"' +
                (ro ? ' disabled' : '') + ' value="' + (val === null || val === undefined ? '' : val) + '">' +
+             (ro ? '' : '<button class="micbtn sm" data-mic="' + i + '" title="Say this day\'s CPM">🎤</button>') +
            '</label>';
   }).join('');
 
@@ -1645,6 +1712,18 @@ function cpmBuild(){
       }
     });
     inp.addEventListener('keydown', function(e){ if(e.key === 'Enter') inp.blur(); });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('.micbtn[data-mic]'), function(b){
+    b.onclick = function(ev){
+      ev.preventDefault(); ev.stopPropagation();
+      const idx = Number(b.dataset.mic);
+      listenOnce(function(txt){
+        const inp = box.querySelector('input[data-i="' + idx + '"]');
+        if(!inp) return;
+        inp.value = digitsFrom(txt).slice(0, 3);
+        inp.dispatchEvent(new Event('input'));
+      });
+    };
   });
 }
 
