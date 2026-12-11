@@ -947,7 +947,7 @@ function handlePhrase(text){
     if(!w && !inGrace){
       const heard = normSpeech(t);
       if(/\b(stop|quiet|silence)\b/.test(heard)){ setListen(false); setStatus('Listening off'); }
-      else setStatus('ignored “' + heard + '” — say “' + wakeCfg().word + '” first');
+      else setStatus('Say “' + wakeCfg().word + '” first — or tap the mic');
       return;
     }
     if(w){
@@ -1052,7 +1052,11 @@ function handlePhrase(text){
   }
   const digits = parsePhrase(t);
   if(!digits){
-    if(viaGrace) state.wakeGraceUntil = Date.now() + 8000;
+    if(viaGrace && /(zero|one|two|three|four|five|six|seven|eight|nine|\d)$/.test(normSpeech(t))){
+      state.wakeGraceUntil = Date.now() + 8000;   /* truncated number: stay open */
+    } else {
+      state.wakeGraceUntil = 0;                   /* chatter: close it */
+    }
     setStatus('Didn’t catch a number — say it again');
     return;
   }
@@ -1215,6 +1219,9 @@ function setListen(on){
   savePrefs();
   if(state.listen){
     if(!SR){ setStatus('This browser has no voice engine — use the keyboard mic'); return; }
+    /* tapping the mic is intent: accept the next phrase without the trigger word */
+    state.wakeGraceUntil = Date.now() + 20000;
+    setStatus(state.wake ? 'Listening — say the MA number' : 'Listening…');
     startRec(); reqWake();
   } else {
     stopRec(); relWake(); setStatus('Listening off');
