@@ -1634,7 +1634,7 @@ function duListen(round){
   listenOnce(function(txt){
     const modalOpen = document.getElementById('duModal').classList.contains('show');
     if(!modalOpen || !openAtStart){ dictDone = false; return; }
-    const v = String(txt || '').replace(/\D/g, '').slice(-6);
+    const v = parseDuPhrase(txt || '').slice(-6);   /* words or digits, same as the field */
     if(!v){
       if(round < 3) setTimeout(function(){ duListen(round + 1); }, 400);
       else setStatus('Didn’t catch a DU — tap the mic to try again');
