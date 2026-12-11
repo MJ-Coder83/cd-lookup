@@ -74,7 +74,11 @@
   .hist{margin-top:18px}
   .hhead{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#6f7b8a;
          letter-spacing:.1em;text-transform:uppercase;margin:0 4px 6px}
-  .hhead button{background:none;border:0;color:#6f7b8a;font-size:12px;cursor:pointer}
+  .hhead button{background:none;border:1px solid transparent;color:#6f7b8a;font-size:12px;cursor:pointer;
+                padding:3px 8px;border-radius:9px}
+  .hhead button.on{background:var(--card2);border-color:var(--line);color:var(--txt)}
+  .hhead button b{color:var(--warn);font-weight:700}
+  .hhead > span{margin-right:auto}
   .hrow{display:flex;align-items:center;gap:10px;padding:11px 13px;background:var(--card);
         border:1px solid var(--line);border-radius:13px;margin-bottom:7px;cursor:pointer}
   .hrow .hl{color:#9aa6b4;font-size:14px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
@@ -159,6 +163,11 @@
   .hrow .hloc{font-size:17px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;
               min-width:28px;text-align:center}
   .hrow{display:block}
+  .hrow.done{opacity:.5}
+  .hrow.done .hdus{text-decoration:line-through}
+  .hrow .tick{width:26px;height:26px;flex:none;border-radius:9px;border:1px solid #2b3540;background:#0f1419;
+              color:#3d4753;font-size:13px;line-height:1;cursor:pointer}
+  .hrow .tick.on{background:#12352a;border-color:#3ddc9766;color:var(--accent)}
   .hrow .hmain{display:flex;align-items:center;gap:8px}
   .hrow .hdus{margin-top:5px;font-size:15px;font-weight:700;color:#9ed2ff;font-variant-numeric:tabular-nums;
               letter-spacing:.04em;word-break:break-word}
@@ -276,7 +285,12 @@
   </div>
 
   <div class="hist">
-    <div class="hhead"><span>Recent</span><button id="hclear">clear</button></div>
+    <div class="hhead">
+      <span>Recent</span>
+      <button id="fAll" class="on">All</button>
+      <button id="fPend">Pending <b id="pendN">0</b></button>
+      <button id="hclear">clear</button>
+    </div>
     <div id="hist"><div class="empty">Nothing yet</div></div>
   </div>
 
@@ -526,14 +540,44 @@ function timeAgo(t){
   return d.toLocaleDateString([], {weekday: 'short'}) + ' ' + hm;
 }
 
+let histFilter = 'all';   /* 'all' | 'pending' */
+
+function pendingCount(){ return histGet().filter(function(x){ return !x.done; }).length; }
+
+function setHistFilter(f){
+  histFilter = f;
+  document.getElementById('fAll').classList.toggle('on', f === 'all');
+  document.getElementById('fPend').classList.toggle('on', f === 'pending');
+  drawHist();
+}
+
+function markDone(key, done){
+  const h = histGet();
+  const i = h.findIndex(function(x){ return x.k === key && !x.done; });
+  const target = (i !== -1) ? i : h.findIndex(function(x){ return x.k === key; });
+  if(target === -1) return null;
+  h[target].done = (done === undefined) ? !h[target].done : !!done;
+  histSave(h);
+  drawHist();
+  return h[target];
+}
+
 function drawHist(){
-  const h = histGet().slice(0,50);
-  if(!h.length){ el.hist.innerHTML = '<div class="empty">Nothing yet</div>'; return; }
+  const all = histGet();
+  const pendEl = document.getElementById('pendN');
+  if(pendEl) pendEl.textContent = pendingCount();
+  const h = (histFilter === 'pending' ? all.filter(function(x){ return !x.done; }) : all).slice(0, 50);
+  if(!h.length){
+    el.hist.innerHTML = '<div class="empty">' + (histFilter === 'pending' ? 'Nothing pending' : 'Nothing yet') + '</div>';
+    return;
+  }
   el.hist.innerHTML = h.map(function(x){
     const note = noteFor(x.k);
     const parts = rowDus(x);
-    return '<div class="hrow" data-k="' + x.k + '">' +
+    return '<div class="hrow' + (x.done ? ' done' : '') + '" data-k="' + x.k + '" data-t="' + x.t + '">' +
              '<div class="hmain">' +
+               '<button class="tick' + (x.done ? ' on' : '') + '" data-tk="' + x.k + '" data-tt="' + x.t +
+                 '" title="' + (x.done ? 'Dropped' : 'Mark dropped') + '">✓</button>' +
                '<span class="hl">MA' + x.k + '</span>' +
                '<span class="hloc">' + (DATA[x.k] !== undefined ? DATA[x.k] : '--') + '</span>' +
                '<span class="ht">' + timeAgo(x.t) + '</span>' +
@@ -553,6 +597,17 @@ function drawHist(){
   });
   Array.prototype.forEach.call(el.hist.querySelectorAll('.du'), function(b){
     b.onclick = function(ev){ ev.stopPropagation(); duOpen(b.dataset.duk); };
+  });
+  Array.prototype.forEach.call(el.hist.querySelectorAll('.tick'), function(b){
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      const hh = histGet();
+      const i = hh.findIndex(function(x){ return x.k === b.dataset.tk && String(x.t) === b.dataset.tt; });
+      if(i === -1) return;
+      hh[i].done = !hh[i].done;
+      histSave(hh);
+      drawHist();
+    };
   });
 }
 
@@ -678,9 +733,32 @@ function handlePhrase(text){
     if(q){ speakReverse(q); return; }
   }
 
+  /* ---- tick a delivery off, or undo it ---- */
+  if(/^(mark |it is |its )?(done|dropped|delivered|tick)$/.test(flatIn) ||
+     /^(mark |it is )?(done|dropped|delivered)$/.test(flatIn)){
+    if(!locLive()){ say('Call up the M A first.'); return; }
+    const row = markDone(state.key, true);
+    if(row){
+      const ds = rowDus(row);
+      say('Ticked off M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) +
+          (ds.length ? ', D U ' + ds.map(spell).join(', ') : '') + '. ' +
+          pendingCount() + ' pending.');
+    } else say('Nothing to tick off for that M A.');
+    return;
+  }
+  if(/^(undo|untick|not done|unmark)$/.test(flatIn)){
+    if(!locLive()){ say('Call up the M A first.'); return; }
+    const row = markDone(state.key, false);
+    say(row ? 'Un-ticked M A ' + spell(state.key) + '. ' + pendingCount() + ' pending.' : 'Nothing to undo.');
+    return;
+  }
+
   /* ---- read the recents out loud ---- */
+  if(/^(read )?(the )?pending$/.test(flatIn)){
+    readMode = 'pending'; state.recentsCursor = 0; speakRecents(0); return;
+  }
   if(/^(read )?(the )?recents?$/.test(flatIn) || /^what are (the )?recents$/.test(flatIn)){
-    state.recentsCursor = 0; speakRecents(0); return;
+    readMode = 'all'; state.recentsCursor = 0; speakRecents(0); return;
   }
   if(/^(next|more)$/.test(flatIn)){ speakRecents(state.recentsCursor); return; }
   if(/^(back|previous|go back)$/.test(flatIn)){
@@ -1040,6 +1118,8 @@ el.find.addEventListener('input', function(){
   });
   if(q && firstHit){ focusKey(firstHit); }
 });
+document.getElementById('fAll').onclick = function(){ setHistFilter('all'); };
+document.getElementById('fPend').onclick = function(){ setHistFilter('pending'); };
 document.getElementById('hclear').onclick = function(){
   try{ localStorage.removeItem('cd.hist'); }catch(e){}
   drawHist();
@@ -1206,9 +1286,14 @@ function findDuHits(q){
   return out;   /* newest first, already ordered */
 }
 
+let readMode = 'all';
+
 function speakRecents(from){
-  const h = histGet();
-  if(!h.length){ say('No recents yet.'); return; }
+  let h = histGet();
+  if(readMode === 'pending'){
+    h = h.filter(function(x){ return !x.done; }).reverse();   /* processing order */
+    if(!h.length){ say('Nothing pending. All deliveries are ticked off.'); return; }
+  } else if(!h.length){ say('No recents yet.'); return; }
   const start = Math.max(0, from || 0);
   const slice = h.slice(start, start + 3);
   if(!slice.length){ say('That is the end of the recents.'); return; }
