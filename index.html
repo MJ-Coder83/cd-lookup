@@ -1166,6 +1166,7 @@ function startRec(){
     const r = new SR();
     r.lang = 'en-GB'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function(e){
+      state.recLastEvent = Date.now();
       dbg('result', {speaking:state.speaking});
       if(state.speaking) return;
       let finalTxt = '', interimTxt = '';
@@ -1203,6 +1204,7 @@ function startRec(){
       }
     };
     r.onend = function(){
+      state.recLastEvent = Date.now();
       dbg('onend', {listen:state.listen, speaking:state.speaking, dict:dictDone});
       state.recActive = false;
       if(state.lastInterim){
@@ -1214,6 +1216,8 @@ function startRec(){
       if(state.listen && !state.speaking && !dictDone) setTimeout(function(){ if(state.listen && !state.speaking && !dictDone) startRec(); }, 300);
     };
     state.rec = r;
+    state.recStartedAt = Date.now();
+    state.recLastEvent = Date.now();
     r.start();
     dbg('rec.start called');
     state.recActive = true;
@@ -1561,8 +1565,17 @@ setInterval(function(){ if(!document.hidden) drawHist(); }, 30000);
 setInterval(function(){
   if(!state.listen || document.hidden) return;
   if(state.speaking || dictDone) return;
-  if(state.recActive) return;
   if(Date.now() < (state.suppressUntil || 0)) return;
+  if(state.recActive){
+    /* a session that is open but silent is dead: the plugin promise never settles */
+    const idle = Date.now() - (state.recLastEvent || state.recStartedAt || 0);
+    if(idle > 12000){
+      dbg('recycle-stale', {idle:idle});
+      stopRec();
+      setTimeout(function(){ if(state.listen && !state.speaking && !dictDone && !state.recActive) startRec(); }, 120);
+    }
+    return;
+  }
   dbg('supervisor-restart');
   startRec();
 }, 1500);
