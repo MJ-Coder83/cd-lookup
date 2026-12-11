@@ -451,45 +451,55 @@ function speakRow(key){
   say(line);
 }
 
-/* ---------- history ---------- */
+/* ---------- history: one row per visit (MA + the DU set of that delivery) ---------- */
 function histGet(){
   try{ return JSON.parse(localStorage.getItem('cd.hist') || '[]'); }catch(e){ return []; }
 }
-function duSig(key){ return duFor(key).join('|'); }
-function histPush(key, d){
-  d = d || '';
-  /* one row per MA+DU combination: same visit refreshes, a different DU is its own entry */
-  let h = histGet().filter(function(x){ return !(x.k === key && (x.d || '') === d); });
-  h.unshift({k:key, d:d, t:Date.now()});
-  h = h.slice(0,100);
-  try{ localStorage.setItem('cd.hist', JSON.stringify(h)); }catch(e){}
+function histSave(h){
+  try{ localStorage.setItem('cd.hist', JSON.stringify(h.slice(0, 200))); }catch(e){}
+}
+function rowDus(x){
+  if(Array.isArray(x.u)) return x.u.slice();
+  if(x.d) return String(x.d).split('|').filter(Boolean);
+  return [];
+}
+function isSameSet(a, b){
+  if(a.length !== b.length) return false;
+  return a.every(function(v){ return b.indexOf(v) !== -1; });
+}
+
+/* the visit currently open on screen: re-opening the same MA within 30s continues it */
+let visit = { key: null, t: 0, rowT: null };
+function visitFor(key){
+  const now = Date.now();
+  if(visit.key === key && (now - visit.t) < 30000){
+    visit.t = now;
+  } else {
+    visit = { key: key, t: now, rowT: null };
+  }
+  return visit;
+}
+
+/* DUs entered during one visit land in that visit's row, sharing its timestamp */
+function recordDu(key, value){
+  if(!key || !value) return;
+  visitFor(key);
+  const h = histGet();
+  if(visit.rowT){
+    const i = h.findIndex(function(x){ return x.k === key && x.t === visit.rowT; });
+    if(i !== -1){
+      const dus = rowDus(h[i]);
+      if(dus.indexOf(value) === -1){ dus.push(value); h[i].u = dus; delete h[i].d; histSave(h); drawHist(); }
+      return;
+    }
+  }
+  const now = Date.now();
+  h.unshift({k: key, u: [value], t: now});
+  histSave(h);
+  visit.rowT = now;
   drawHist();
 }
 
-/* Each DU gets its own timestamped row. Adding the first DU also retires the
-   'no DU' row from the lookup that preceded it. */
-function recordDu(key, value){
-  if(!key || !value) return;
-  const h = histGet().filter(function(x){ return !(x.k === key && !x.d); });
-  try{ localStorage.setItem('cd.hist', JSON.stringify(h)); }catch(e){}
-  histPush(key, value);
-}
-/* wait for typing to settle before recording, so 8-3-1 records MA831 once */
-let histTimer = null, pendingKey = null, pendingCd = null;
-function histQueue(key, d, immediate){
-  d = d || '';
-  if(histTimer){
-    clearTimeout(histTimer);
-    histTimer = null;
-    if(pendingKey && !(pendingKey === key && pendingCd === d)) histPush(pendingKey, pendingCd);
-  }
-  if(immediate){ histPush(key, d); pendingKey = null; pendingCd = null; return; }
-  pendingKey = key; pendingCd = d;
-  histTimer = setTimeout(function(){
-    histPush(key, d);
-    pendingKey = null; pendingCd = null;
-  }, 650);
-}
 function timeAgo(t){
   if(!t) return '';
   const d = new Date(t), now = new Date();
@@ -508,8 +518,8 @@ function drawHist(){
   if(!h.length){ el.hist.innerHTML = '<div class="empty">Nothing yet</div>'; return; }
   el.hist.innerHTML = h.map(function(x){
     const note = noteFor(x.k);
-    const parts = x.d ? [x.d] : [];
-    return '<div class="hrow" data-k="' + x.k + '" data-d="' + (x.d || '') + '">' +
+    const parts = rowDus(x);
+    return '<div class="hrow" data-k="' + x.k + '">' +
              '<span class="hl">MA' + x.k + '</span>' +
              '<span class="hloc">' + (DATA[x.k] !== undefined ? DATA[x.k] : '--') + '</span>' +
              '<span class="ht">' + timeAgo(x.t) + '</span>' +
@@ -570,8 +580,7 @@ function render(spoken){
   const dus = duFor(key);
   state.key = key;
   if(known){
-    const dNow = duFor(key);
-    histQueue(key, dNow.length ? dNow[dNow.length - 1] : '', !!spoken);
+    visitFor(key);
     refreshResult();
     drawNoteArea();
     drawDuArea();
@@ -973,18 +982,7 @@ document.addEventListener('visibilitychange', function(){
   if(document.visibilityState === 'visible') drawHist();
 });
 
-/* flush a pending recent-list write before the page goes away */
-function flushHist(){
-  if(!histTimer) return;
-  clearTimeout(histTimer);
-  histTimer = null;
-  if(pendingKey){ histPush(pendingKey, pendingCd); pendingKey = null; pendingCd = null; }
-  else if(state.key && DATA[state.key] !== undefined) histPush(state.key, duSig(state.key));
-}
-window.addEventListener('pagehide', flushHist);
-document.addEventListener('visibilitychange', function(){
-  if(document.visibilityState === 'hidden') flushHist();
-});
+
 setInterval(function(){ if(!document.hidden) drawHist(); }, 30000);
 
 /* ---------- boot ---------- */
