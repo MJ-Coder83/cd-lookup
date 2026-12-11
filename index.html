@@ -258,6 +258,12 @@
     <button class="tgl" id="tWake">Wake “locator”</button>
   </div>
 
+  <button class="cpm" id="wakeBtn" aria-haspopup="dialog">
+    <span class="cl">Trigger word</span>
+    <span class="cv" id="wakeBtnVal">locator</span>
+    <span class="ch">›</span>
+  </button>
+
   <button class="cpm" id="cpmBtn" aria-haspopup="dialog">
     <span class="cl">CPM · this week</span>
     <span class="cv none" id="cpmBtnVal">—</span>
@@ -359,6 +365,33 @@
       <button id="duAddBtn">Add</button>
     </div>
     <div class="sfoot"><button class="btn" id="duDone">Done</button></div>
+  </div>
+</div>
+
+<div class="modal" id="wakeModal">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Wake word">
+    <div class="shead">
+      <div>
+        <div class="stitle">Wake word</div>
+        <div class="ssub" id="wakeSub">Say it, then the MA or command</div>
+      </div>
+      <button class="sx" id="wakeClose" aria-label="Close">✕</button>
+    </div>
+
+    <div class="durow" style="margin-top:14px">
+      <input id="wakeWord" placeholder="locator" autocomplete="off" spellcheck="false"
+             style="text-align:left;font-size:17px;letter-spacing:0">
+      <button id="wakeSave" style="padding:0 14px">Save</button>
+    </div>
+
+    <div class="ssub" style="margin-top:10px">Train it on how you actually say it (3–5 tries is plenty):</div>
+    <div class="durow" style="margin-top:8px">
+      <button class="btn" id="wakeTeach" style="margin-top:0">🎤 Teach — tap and say it</button>
+      <button class="btn" id="wakeTest" style="margin-top:0">Try it</button>
+    </div>
+    <div id="wakeLearned" style="margin-top:12px"></div>
+    <div class="planhint" id="wakeHint" style="margin-top:10px"></div>
+    <div class="sfoot"><button class="btn" id="wakeDone">Done</button></div>
   </div>
 </div>
 
@@ -838,14 +871,16 @@ function handlePhrase(text){
 
   /* wake word: with it on, nothing is acted on unless the phrase starts with it */
   if(state.wake){
-    const w = normSpeech(t).match(WAKE_RE);
+    const w = matchWake(t);
     if(!w){
-      if(/\b(stop|quiet|silence)\b/.test(normSpeech(t))){ setListen(false); setStatus('Listening off'); }
-      else setStatus('…say “locator” first');
+      const heard = normSpeech(t);
+      if(/\b(stop|quiet|silence)\b/.test(heard)){ setListen(false); setStatus('Listening off'); }
+      else setStatus('ignored “' + heard + '” — say “' + wakeCfg().word + '” first');
       return;
     }
-    t = normSpeech(t).slice(w[0].length).trim();
-    if(!t){ say('Yes?'); setStatus('Listening…'); return; }
+    t = (w.rest || '').trim();
+    if(!t){ say('Yes?'); setStatus('Trigger heard — go ahead'); return; }
+    setStatus('“' + w.matched + '” → “' + t + '”');
   }
 
   const flatIn = normSpeech(t);
@@ -1092,9 +1127,49 @@ el.tSpeak.onclick = function(){
   if(!state.speak && CAN_SPEAK){ try{ window.speechSynthesis.cancel(); }catch(e){} }
   savePrefs();
 };
+document.getElementById('wakeBtn').onclick = function(){
+  paintWake();
+  document.getElementById('wakeHint').textContent =
+    'It matches what the phone actually hears, so a mis-heard trigger still counts. Tap Teach and say your word a few times.';
+  document.getElementById('wakeModal').classList.add('show');
+};
+document.getElementById('wakeClose').onclick = function(){ document.getElementById('wakeModal').classList.remove('show'); };
+document.getElementById('wakeDone').onclick = function(){ document.getElementById('wakeModal').classList.remove('show'); };
+document.getElementById('wakeModal').addEventListener('click', function(e){
+  if(e.target.id === 'wakeModal') document.getElementById('wakeModal').classList.remove('show');
+});
+document.getElementById('wakeSave').onclick = function(){
+  const v = document.getElementById('wakeWord').value.trim();
+  if(!v) return;
+  const c = wakeCfg();
+  c.word = v.toLowerCase();
+  wakeSaveCfg(c);
+  setStatus('Trigger set to “' + c.word + '”');
+};
+document.getElementById('wakeTeach').onclick = function(){
+  listenOnce(function(txt){
+    const c = wakeCfg();
+    const width = Math.max(1, c.word.trim().split(/\s+/).length);
+    const learned = normSpeech(txt).split(' ').slice(0, width).join(' ');
+    if(!learned) return;
+    if(c.variants.indexOf(learned) === -1) c.variants.push(learned);
+    c.variants = c.variants.slice(-8);
+    wakeSaveCfg(c);
+    setStatus('Learned “' + learned + '” — add a few more');
+  });
+};
+document.getElementById('wakeTest').onclick = function(){
+  listenOnce(function(txt){
+    const m = matchWake(txt);
+    setStatus(m ? '✓ “' + normSpeech(txt) + '” matches, heard → “' + (m.rest || '(nothing after it)') + '”'
+                : '✗ “' + normSpeech(txt) + '” did not match — Teach that version');
+  });
+};
+
 el.tWake.onclick = function(){
   state.wake = !state.wake;
   el.tWake.classList.toggle('on', state.wake);
+paintWake();
   savePrefs();
   if(state.wake){
     if(!state.listen) setListen(true);
@@ -1489,7 +1564,85 @@ document.getElementById('duInput').addEventListener('keydown', function(e){
 });
 
 /* ---------- hands-free: wake word, spoken recents, DU -> MA ---------- */
-const WAKE_RE = /^(?:hey |ok |okay )?locator\b\s*/;
+const WAKE_KEY = 'cd.wake';
+
+function wakeCfg(){
+  let c = {};
+  try{ c = JSON.parse(localStorage.getItem(WAKE_KEY) || '{}'); }catch(e){}
+  const word = (c.word || 'locator').trim() || 'locator';
+  const variants = Array.isArray(c.variants) ? c.variants.filter(Boolean) : [];
+  return {word: word, variants: variants};
+}
+function wakeSaveCfg(cfg){
+  try{ localStorage.setItem(WAKE_KEY, JSON.stringify(cfg)); }catch(e){}
+  paintWake();
+}
+function paintWake(){
+  const cfg = wakeCfg();
+  const b = document.getElementById('wakeBtnVal');
+  if(b) b.textContent = cfg.word;
+  const t = document.getElementById('tWake');
+  if(t) t.textContent = 'Wake “' + cfg.word + '”';
+  const inp = document.getElementById('wakeWord');
+  if(inp && document.activeElement !== inp) inp.value = cfg.word;
+  const box = document.getElementById('wakeLearned');
+  if(box){
+    if(!cfg.variants.length){ box.innerHTML = '<div class="empty">No learned variants yet</div>'; }
+    else{
+      box.innerHTML = cfg.variants.map(function(v, i){
+        return '<span class="chip" data-wv="' + i + '" style="margin:0 6px 6px 0;display:inline-block">' +
+               v + ' ✕</span>';
+      }).join('');
+      Array.prototype.forEach.call(box.querySelectorAll('.chip'), function(ch){
+        ch.onclick = function(){
+          const c = wakeCfg();
+          c.variants.splice(Number(ch.dataset.wv), 1);
+          wakeSaveCfg(c);
+        };
+      });
+    }
+  }
+}
+
+/* edit distance, so "low cater" still counts as "locator" */
+function lev(a, b){
+  const m = a.length, n = b.length;
+  if(!m) return n;
+  if(!n) return m;
+  let prev = [], cur = [];
+  for(let j = 0; j <= n; j++) prev[j] = j;
+  for(let i = 1; i <= m; i++){
+    cur[0] = i;
+    for(let j = 1; j <= n; j++){
+      cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    }
+    prev = cur.slice();
+  }
+  return prev[n];
+}
+
+/* the trigger can sit across the first 1–4 words and tolerate a mis-transcription */
+function matchWake(flat){
+  flat = normSpeech(flat);
+  if(!flat) return null;
+  const cfg = wakeCfg();
+  const targets = [cfg.word].concat(cfg.variants)
+    .map(normSpeech).filter(Boolean)
+    .map(function(t){ return t.replace(/^(hey|ok|okay|yo)\s+/, ''); });
+  const words = flat.split(' ');
+  for(let n = 1; n <= Math.min(4, words.length); n++){
+    const cand = words.slice(0, n).join(' ');
+    const bare = cand.replace(/^(hey|ok|okay|yo)\s+/, '');
+    for(let i = 0; i < targets.length; i++){
+      const t = targets[i];
+      const tol = Math.min(3, Math.max(1, Math.round(t.replace(/\s/g, '').length * 0.4)));
+      if(lev(bare.replace(/\s/g, ''), t.replace(/\s/g, '')) <= tol){
+        return {rest: words.slice(n).join(' '), matched: cand};
+      }
+    }
+  }
+  return null;
+}
 
 function findDuHits(q){
   const out = [];
@@ -1785,7 +1938,7 @@ drawWeeks();
 drawNoteArea();
 drawDuArea();
 
-window.CD = { parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
+window.CD = { wake: { match: matchWake, cfg: wakeCfg }, parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
               cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
               data: DATA, render: render, setListen: setListen, hasSR: !!SR, canSpeak: CAN_SPEAK };
 </script>
