@@ -551,6 +551,13 @@ function parseDuPhrase(text){
   return digits.slice(-6);
 }
 
+/* ---------- diagnostics ---------- */
+const DBG = true;                        /* streamed to logcat on Android as Capacitor/Console */
+function dbg(tag, extra){
+  if(!DBG) return;
+  try{ console.log('CDDBG ' + tag + (extra === undefined ? '' : ' ' + JSON.stringify(extra))); }catch(e){}
+}
+
 /* ---------- speech out ---------- */
 let speechTimer = null, interimTimer = null;
 function say(text){
@@ -561,11 +568,13 @@ function say(text){
   state.lastSpoken = text;
   state.speaking = true;
   if(state.recActive) stopRec();
+  dbg('say', {len:String(text).length});
   let finished = false;
   function done(){
     if(finished) return;
     finished = true;
     state.speaking = false;
+    dbg('say-done');
     /* brief window after speech where anything the mic picks up is our own echo */
     state.suppressUntil = Date.now() + 900;
     if(state.listen) setTimeout(function(){ if(state.listen && !state.speaking) startRec(); }, 400);
@@ -1152,10 +1161,12 @@ function startRec(){
   if(state.speaking) return;   /* mic stays shut until the answer has been spoken */
   if(dictDone) return;         /* a field is dictating — do not steal the mic */
   if(state.recActive) return;
+  dbg('startRec', {listen:state.listen, wake:state.wake});
   try{
     const r = new SR();
     r.lang = 'en-GB'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function(e){
+      dbg('result', {speaking:state.speaking});
       if(state.speaking) return;
       let finalTxt = '', interimTxt = '';
       for(let i = e.resultIndex; i < e.results.length; i++){
@@ -1181,6 +1192,7 @@ function startRec(){
       }
     };
     r.onerror = function(ev){
+      dbg('onerror', {err:ev && ev.error});
       if(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'){
         setListen(false);
         setStatus(NATIVE ? 'Mic blocked — allow Microphone in Settings, then tap the mic' : 'Mic blocked — allow microphone for this site, then tap the mic again');
@@ -1191,6 +1203,7 @@ function startRec(){
       }
     };
     r.onend = function(){
+      dbg('onend', {listen:state.listen, speaking:state.speaking, dict:dictDone});
       state.recActive = false;
       if(state.lastInterim){
         const heard = state.lastInterim;
@@ -1202,6 +1215,7 @@ function startRec(){
     };
     state.rec = r;
     r.start();
+    dbg('rec.start called');
     state.recActive = true;
     el.mic.classList.add('on');
     el.out.classList.add('listening');
@@ -1234,6 +1248,7 @@ function relWake(){
 
 function setListen(on){
   state.listen = !!on;
+  dbg('listen', {on:state.listen});
   el.tListen.classList.toggle('on', state.listen);
   savePrefs();
   if(state.listen){
@@ -1548,6 +1563,7 @@ setInterval(function(){
   if(state.speaking || dictDone) return;
   if(state.recActive) return;
   if(Date.now() < (state.suppressUntil || 0)) return;
+  dbg('supervisor-restart');
   startRec();
 }, 1500);
 
