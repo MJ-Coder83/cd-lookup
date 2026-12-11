@@ -606,7 +606,8 @@ function render(spoken){
   /* not an MA — maybe it is a DU, so answer "where is this pallet?" instead */
   const duHits = findDuHits(key);
   if(duHits.length && raw.length === 3){
-    showReverse(key, duHits[0], duHits);
+    if(spoken && state.speak){ speakReverse(key); }
+    else { showReverse(key, duHits[0], duHits); }
     return;
   }
 
