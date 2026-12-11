@@ -1516,9 +1516,6 @@ document.addEventListener('visibilitychange', function(){
 
 setInterval(function(){ if(!document.hidden) drawHist(); }, 30000);
 
-window.CD = { wake: { match: matchWake, cfg: wakeCfg }, parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
-              cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
-              data: DATA, render: render, setListen: setListen, hasSR: !!SR, canSpeak: CAN_SPEAK };
 
 /* ---------- boot ---------- */
 loadPrefs();
@@ -2066,6 +2063,12 @@ cpmRenderButton();
 drawWeeks();
 drawNoteArea();
 drawDuArea();
+
+/* test/debug handle, published last on purpose */
+window.CD = { wake: { match: matchWake, cfg: wakeCfg }, parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
+              cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
+              data: DATA, render: render, setListen: setListen, hasSR: !!SR, canSpeak: CAN_SPEAK };
+
 </script>
 
 </body>
