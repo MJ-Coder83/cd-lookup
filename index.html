@@ -446,7 +446,7 @@ function speakRow(key){
   state.spokenAt = Date.now();
   const dus = duFor(key);
   let line = 'M A ' + spell(key) + '. Location ' + spell(DATA[key]) + '.';
-  line += dus.length ? ' D U ' + dus.map(spell).join(', ') + '.' : '';
+  line += dus.length ? ' D U ' + dus.map(spell).join(', ') + '.' : ' No D U yet.';
   say(line);
 }
 
@@ -621,10 +621,10 @@ function handlePhrase(text){
     const rest = mDel[2] ? parsePhrase(mDel[2]) : '';
     if(rest){
       duRemoveValue(state.key, rest);
-      say('D U ' + spell(rest) + ' removed.');
+      say('D U ' + spell(rest) + ' removed from location ' + spell(DATA[state.key]) + '.');
     } else {
       duClearAll(state.key);
-      say('D U cleared for M A ' + spell(state.key) + '.');
+      say('D U cleared for M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) + '.');
     }
     return;
   }
@@ -635,7 +635,8 @@ function handlePhrase(text){
     const digits = parsePhrase(mDu[1]);
     if(!digits){ say('Say the D U number.'); return; }
     const added = duAddValue(state.key, digits);
-    say('D U ' + spell(digits) + (added ? ' saved for M A ' : ' is already on M A ') + spell(state.key) + '.');
+    const tail = ' M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) + '.';
+    say('D U ' + spell(digits) + (added ? ' saved for' : ' is already on') + tail);
     return;
   }
   const hasDigitish = /[0-9]/.test(t) || t.split(' ').some(function(w){ return WORD2DIGIT[w] !== undefined; });
