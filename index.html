@@ -993,7 +993,7 @@ el.pad.classList.toggle('show', state.pad);
 drawHist();
 el.badge.textContent = KEYS.length + ' rows';
 /* off the production host, say so loudly — this is a preview build */
-if(location.hostname !== 'mj-coder83.github.io'){
+if(location.hostname !== 'mj-coder83.github.io' || location.pathname.indexOf('cd-lookup-preview') !== -1){
   el.badge.textContent = 'PREVIEW';
   el.badge.style.color = '#ffb454';
   el.badge.style.borderColor = '#ffb45455';

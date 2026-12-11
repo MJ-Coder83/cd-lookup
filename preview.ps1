@@ -1,50 +1,32 @@
-# preview.ps1 - serve the latest pushed `preview` branch on a public tunnel.
-#   .\preview.ps1              # port 8798
-#   .\preview.ps1 -Port 8799
+# preview.ps1 - publish the preview branch to its own Pages site.
+#   .\preview.ps1
 #
-# main    = production  https://mj-coder83.github.io/cd-lookup/   (Pages builds on push to main)
-# preview = staging     features get built here, tested on the tunnel URL, then merged to main.
+# main    = production  https://mj-coder83.github.io/cd-lookup/
+# preview = staging     https://mj-coder83.github.io/cd-lookup-preview/
 #
-# It exports the committed state of the origin/preview branch into a build folder and serves
-# that, so it never fights over a checkout and always shows exactly what is on the branch.
-
-param([int]$Port = 8798)
+# Pushes the committed preview branch to the cd-lookup-preview repo, which GitHub Pages
+# builds. Stable URL, no tunnel to babysit. Production is untouched until you merge.
 
 $ErrorActionPreference = "Stop"
-$root  = "C:\Users\Windows 11\Documents\cd-lookup"
-$stage = "C:\Users\Windows 11\Documents\cd-lookup-preview\build"
-$logdir = "C:\ProgramData\hermes-media"
-$cf    = "C:\Users\Windows 11\.local\bin\cloudflared.exe"
-$python = (Get-Command python).Source
+$root = "C:\Users\Windows 11\Documents\cd-lookup"
+$site = "https://mj-coder83.github.io/cd-lookup-preview/"
 
 git -C "$root" fetch -q origin preview
+$rev  = (git -C "$root" rev-parse --short origin/preview)
+$head = (git -C "$root" rev-parse --short HEAD)
+$br   = (git -C "$root" rev-parse --abbrev-ref HEAD)
 
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-$zip = Join-Path $env:TEMP ("cdpreview-" + (Get-Random) + ".zip")
-git -C "$root" archive --format=zip -o "$zip" origin/preview
-Expand-Archive -Path $zip -DestinationPath $stage -Force
-Remove-Item $zip -Force
+if ($br -ne "preview") {
+    Write-Host "note: you are on '$br'. Pushing origin/preview, not your working tree." -ForegroundColor DarkYellow
+}
+if ($head -ne $rev) {
+    Write-Host "note: origin/preview is at $rev - commit and push the latest edits first." -ForegroundColor DarkYellow
+}
 
-# free the port (a stale server owns it more often than not)
-Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
-    Select-Object -ExpandProperty OwningProcess -Unique |
-    ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
-
-Start-Process -FilePath $python -ArgumentList "`"$root\tools\serve-dir.py`" `"$stage`" $Port" -WindowStyle Hidden
-Start-Sleep -Seconds 2
-
-$log = Join-Path $logdir ("cf-preview-" + (Get-Random) + ".log")
-Start-Process -FilePath $cf -ArgumentList "tunnel --url http://localhost:$Port --logfile `"$log`"" -WindowStyle Hidden
-Start-Sleep -Seconds 12
-
-$url = (Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' |
-        Select-Object -First 1).Matches.Value
-if (-not $url) { throw "no tunnel URL in $log yet - check the log" }
-
-$rev = (git -C "$root" rev-parse --short origin/preview)
+git -C "$root" push -q previewsite preview:main
+Write-Host "pushed preview @ $rev to the preview site" -ForegroundColor DarkCyan
 Write-Host ""
-Write-Host "preview: $url" -ForegroundColor Cyan
-Write-Host "local:   http://127.0.0.1:$Port"
-Write-Host "branch:  preview @ $rev"
+Write-Host "preview: $site" -ForegroundColor Cyan
+Write-Host "wait ~40s for Pages to rebuild, then reload (the page label should read PREVIEW)."
+Write-Host ""
 Write-Host ("ship:    git -C " + $root + " checkout main; git -C " + $root + " merge preview; git -C " + $root + " push")
