@@ -419,20 +419,22 @@ function NativeSR(){
   const self = this;
   this.continuous = true; this.interimResults = true; this.lang = 'en-GB';
   this.start = function(){
-    if(!NP.SpeechRecognition){ if(self.onerror) self.onerror({error:'native'}); return; }
+    if(!NP.SpeechRecognition){ if(self.onerror) self.onerror({error:'native'}); if(self.onend) self.onend(); return; }
+    window.__srCurrent = self;
     if(!window.__srListener){
       window.__srListener = true;
       NP.SpeechRecognition.addListener('partialResults', function(d){
         const m = (d.matches && d.matches[0]) ? d.matches[0] : '';
-        if(m && self.onresult){
-          self.onresult({resultIndex:0, results:[Object.assign([{transcript:m}],{isFinal:false})]});
+        const cur = window.__srCurrent;
+        if(m && cur && cur.onresult){
+          cur.onresult({resultIndex:0, results:[Object.assign([{transcript:m}],{isFinal:false})]});
         }
       });
     }
     NP.SpeechRecognition.requestPermissions().then(function(pr){
       const st = (pr && pr.speechRecognition) || 'prompt';
-      if(st === 'denied'){ if(self.onerror) self.onerror({error:'not-allowed'}); return; }
-      if(st === 'prompt'){ if(self.onerror) self.onerror({error:'prompt'}); return; }
+      if(st === 'denied'){ if(self.onerror) self.onerror({error:'not-allowed'}); if(self.onend) self.onend(); return; }
+      if(st === 'prompt'){ if(self.onerror) self.onerror({error:'prompt'}); if(self.onend) self.onend(); return; }
       try{ NP.SpeechRecognition.stop(); }catch(e){}
       return NP.SpeechRecognition.start({language:'en-GB', maxResults:1, partialResults:true, popup:false});
     }).then(function(res){
@@ -487,9 +489,9 @@ const el = {
 };
 
 const state = { listen:false, speak:true, pad:false, wake:false, recentsCursor:0, key:null, cd:null,
-                rec:null, recActive:false, lastSpoken:'', wake:null,
+                rec:null, recActive:false, lastSpoken:'', wakeLock:null,
                 speaking:false, suppressUntil:0, spokenKey:null, spokenAt:0, lastHeard:'', lastHeardAt:0,
-                lastInterim:'', wakeGraceUntil:0 };
+                lastInterim:'', wakeGraceUntil:0, rowT:null };
 
 /* ---------- prefs ---------- */
 function savePrefs(){
@@ -536,6 +538,9 @@ function parsePhrase(text){
 let speechTimer = null, interimTimer = null;
 function say(text){
   if(!state.speak || !CAN_SPEAK || !text) return;
+  if(state.speaking){                    /* never talk over ourselves */
+    try{ if(NATIVE && NP.TextToSpeech) NP.TextToSpeech.stop(); else window.speechSynthesis.cancel(); }catch(e){}
+  }
   if(state.recActive) stopRec();
   state.lastSpoken = text;
   state.speaking = true;
@@ -564,7 +569,7 @@ function say(text){
     window.speechSynthesis.speak(u);
     if(speechTimer) clearTimeout(speechTimer);
     /* watchdog: a silent or stuck engine must not keep the mic shut forever */
-    speechTimer = setTimeout(done, 8000);
+    speechTimer = setTimeout(done, Math.max(6000, Math.min(45000, 2500 + text.length * 110)));
   }catch(e){ done(); }
 }
 
@@ -599,8 +604,22 @@ function speakRow(key){
 }
 
 /* ---------- history: one row per visit (MA + the DU set of that delivery) ---------- */
+function readStore(key, fallback, isArray){
+  let raw = null;
+  try{ raw = localStorage.getItem(key); }catch(e){ return fallback; }
+  if(raw === null) return fallback;
+  try{
+    const v = JSON.parse(raw);
+    if(isArray && !Array.isArray(v)) return fallback;
+    if(!isArray && (v === null || typeof v !== 'object' || Array.isArray(v))) return fallback;
+    return v;
+  }catch(e){
+    try{ localStorage.setItem(key + '.broken', raw); }catch(_){}
+    return fallback;
+  }
+}
 function histGet(){
-  try{ return JSON.parse(localStorage.getItem('cd.hist') || '[]'); }catch(e){ return []; }
+  return readStore('cd.hist', [], true).filter(function(x){ return x && typeof x === 'object'; });
 }
 function histSave(h){
   try{ localStorage.setItem('cd.hist', JSON.stringify(h.slice(0, 200))); }catch(e){}
@@ -619,8 +638,8 @@ function isSameSet(a, b){
 let visit = { key: null, t: 0, rowT: null };
 function visitFor(key){
   const now = Date.now();
-  if(visit.key === key && (now - visit.t) < 30000){
-    visit.t = now;
+  if(visit.key === key){
+    visit.t = now;                 /* same MA: keep working on the same delivery */
   } else {
     visit = { key: key, t: now, rowT: null };
   }
@@ -636,7 +655,7 @@ function ensurePlaceholder(key){
   const h = histGet();
   const newest = h.find(function(x){ return x.k === key; });
   if(newest && rowDus(newest).length === 0) return;   /* already a placeholder */
-  h.unshift({k: key, u: [], t: Date.now()});
+  h.unshift({k: key, u: [], t: Date.now(), ph: 1});
   histSave(h);
   drawHist();
 }
@@ -648,6 +667,7 @@ function recordDu(key, value){
   if(visit.rowT){
     const i = h.findIndex(function(x){ return x.k === key && x.t === visit.rowT; });
     if(i !== -1){
+      if(h[i].done){ visit.rowT = null; }        /* finished delivery stays finished */
       const dus = rowDus(h[i]);
       if(dus.indexOf(value) !== -1){ return; }
       if(dus.length < MAX_DU_PER_DELIVERY){
@@ -657,7 +677,9 @@ function recordDu(key, value){
       visit.rowT = null;      /* delivery full -> next DU is a new delivery */
     }
   }
-  const emptyIdx = h.findIndex(function(x){ return x.k === key && rowDus(x).length === 0; });
+  const emptyIdx = h.findIndex(function(x){
+    return x.k === key && rowDus(x).length === 0 && !x.done && (Date.now() - x.t) < 30 * 60000;
+  });
   if(emptyIdx !== -1){
     h[emptyIdx].u = [value];
     visit.rowT = h[emptyIdx].t;
@@ -687,7 +709,9 @@ function timeAgo(t){
 
 let histFilter = 'all';   /* 'all' | 'pending' */
 
-function pendingCount(){ return histGet().filter(function(x){ return !x.done; }).length; }
+function pendingCount(){
+  return histGet().filter(function(x){ return !x.done && rowDus(x).length > 0; }).length;
+}
 
 function setHistFilter(f){
   histFilter = f;
@@ -696,10 +720,22 @@ function setHistFilter(f){
   drawHist();
 }
 
-function markDone(key, done){
+function markDone(key, done, rowT){
   const h = histGet();
-  const i = h.findIndex(function(x){ return x.k === key && !x.done; });
-  const target = (i !== -1) ? i : h.findIndex(function(x){ return x.k === key; });
+  let target = -1;
+  if(rowT){                                   /* a specific row was tapped */
+    target = h.findIndex(function(x){ return x.k === key && String(x.t) === String(rowT); });
+  }
+  if(target === -1){
+    const want = (done === false) ? true : false;   /* undo -> newest done, tick -> oldest pending */
+    if(want){
+      target = h.findIndex(function(x){ return x.k === key && x.done; });
+    } else {
+      for(let i = h.length - 1; i >= 0; i--){       /* oldest pending first, like "read pending" */
+        if(h[i].k === key && !h[i].done){ target = i; break; }
+      }
+    }
+  }
   if(target === -1) return null;
   h[target].done = (done === undefined) ? !h[target].done : !!done;
   histSave(h);
@@ -723,7 +759,7 @@ async function shareLog(){
   const fname = 'ma-log-' + new Date().toISOString().slice(0, 10) + '.csv';
   try{
     if(NATIVE && NP.Filesystem && NP.Share){
-      const res = await NP.Filesystem.writeFile({path: fname, data: csv, directory: 'DOCUMENTS', encoding: 'utf8'});
+      const res = await NP.Filesystem.writeFile({path: fname, data: csv, directory: 'CACHE', encoding: 'utf8'});
       await NP.Share.share({title: 'MA delivery log', url: res.uri, dialogTitle: 'Share log'});
       setStatus('Log written to Documents/' + fname);
       return;
@@ -737,14 +773,24 @@ async function shareLog(){
     a.href = URL.createObjectURL(blob); a.download = fname; a.click();
     URL.revokeObjectURL(a.href);
     setStatus('Log downloaded');
-  }catch(e){ setStatus('Share cancelled'); }
+  }catch(e){
+    const msg = String((e && e.message) || e);
+    if(/cancel/i.test(msg)) setStatus('Share cancelled');
+    else setStatus('Share failed: ' + msg.slice(0, 60));
+  }
 }
 
+let histSig = '';
 function drawHist(){
   const all = histGet();
+  const sig = JSON.stringify(all) + '|' + histFilter;
+  if(sig === histSig && el.hist.querySelector('.hrow')){ /* unchanged */ }
+  histSig = sig;
+  const scrollTop = el.hist.scrollTop;
   const pendEl = document.getElementById('pendN');
   if(pendEl) pendEl.textContent = pendingCount();
-  const h = (histFilter === 'pending' ? all.filter(function(x){ return !x.done; }) : all).slice(0, 50);
+  const pendingOnly = function(x){ return !x.done && rowDus(x).length > 0; };
+  const h = (histFilter === 'pending' ? all.filter(pendingOnly) : all).slice(0, 200);
   if(!h.length){
     el.hist.innerHTML = '<div class="empty">' + (histFilter === 'pending' ? 'Nothing pending' : 'Nothing yet') + '</div>';
     return;
@@ -768,11 +814,12 @@ function drawHist(){
            '</div>';
   }).join('');
   Array.prototype.forEach.call(el.hist.querySelectorAll('.hrow'), function(row){
-    row.onclick = function(){ setInput(row.dataset.k); render(true); };
+    row.onclick = function(){ state.rowT = Number(row.dataset.t) || null; setInput(row.dataset.k); render(true); };
   });
   Array.prototype.forEach.call(el.hist.querySelectorAll('.np'), function(b){
     b.onclick = function(ev){ ev.stopPropagation(); noteOpen(b.dataset.nk); };
   });
+  el.hist.scrollTop = scrollTop;
   Array.prototype.forEach.call(el.hist.querySelectorAll('.du'), function(b){
     b.onclick = function(ev){ ev.stopPropagation(); duOpen(b.dataset.duk); };
   });
@@ -887,7 +934,7 @@ function handlePhrase(text){
 
   /* wake word: with it on, nothing is acted on unless the phrase starts with it */
   let viaGrace = false;
-  if(state.wake){
+  if(state.wake === true){
     const w = matchWake(t);
     const inGrace = Date.now() < (state.wakeGraceUntil || 0);
     viaGrace = (!w && inGrace);
@@ -930,7 +977,7 @@ function handlePhrase(text){
   if(/^(mark |it is |its )?(done|dropped|delivered|tick)$/.test(flatIn) ||
      /^(mark |it is )?(done|dropped|delivered)$/.test(flatIn)){
     if(!locLive()){ say('Call up the M A first.'); return; }
-    const row = markDone(state.key, true);
+    const row = markDone(state.key, true, state.rowT || null);
     if(row){
       const ds = rowDus(row);
       buzz('done');
@@ -1026,8 +1073,12 @@ function listenOnce(onText){
   if(!SR){ setStatus('No voice engine on this device'); return; }
   if(dictDone) return;
   dictDone = true;
-  const wasListening = state.listen;
   if(state.recActive) stopRec();
+  /* hard release: a recogniser that never reports back must not lock dictation forever */
+  const release = setTimeout(function(){
+    if(dictDone){ dictDone = false; setStatus('Didn’t hear that — tap and try again'); }
+  }, 12000);
+  const wasListening = state.listen;
   const r = new SR();
   r.lang = 'en-GB'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 1;
   let interim = '', timer = null, finished = false;
@@ -1035,6 +1086,7 @@ function listenOnce(onText){
     if(finished) return;
     finished = true;
     if(timer) clearTimeout(timer);
+    clearTimeout(release);
     try{ r.stop(); }catch(e){}
     dictDone = false;
     if(txt) onText(txt);
@@ -1069,6 +1121,7 @@ function digitsFrom(txt){ return parsePhrase(txt) || String(txt).replace(/\D/g, 
 function startRec(){
   if(!SR) return;
   if(state.speaking) return;   /* mic stays shut until the answer has been spoken */
+  if(dictDone) return;         /* a field is dictating — do not steal the mic */
   if(state.recActive) return;
   try{
     const r = new SR();
@@ -1116,7 +1169,7 @@ function startRec(){
         if(interimTimer){ clearTimeout(interimTimer); interimTimer = null; }
         handlePhrase(heard);
       }
-      if(state.listen && !state.speaking) setTimeout(function(){ if(state.listen && !state.speaking) startRec(); }, 300);
+      if(state.listen && !state.speaking && !dictDone) setTimeout(function(){ if(state.listen && !state.speaking && !dictDone) startRec(); }, 300);
     };
     state.rec = r;
     r.start();
@@ -1143,11 +1196,11 @@ async function reqWake(){
     try{ await NP.KeepAwake.keepAwake(); }catch(e){}
     return;
   }
-  try{ if('wakeLock' in navigator){ state.wake = await navigator.wakeLock.request('screen'); } }catch(e){}
+  try{ if('wakeLock' in navigator){ state.wakeLock = await navigator.wakeLock.request('screen'); } }catch(e){}
 }
 function relWake(){
   if(NATIVE && NP.KeepAwake){ try{ NP.KeepAwake.allowSleep(); }catch(e){} return; }
-  try{ if(state.wake) state.wake.release(); }catch(e){} state.wake = null;
+  try{ if(state.wakeLock) state.wakeLock.release(); }catch(e){} state.wakeLock = null;
 }
 
 function setListen(on){
@@ -1449,6 +1502,7 @@ document.getElementById('hclear').onclick = function(){
 };
 
 document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'visible'){ refreshWeek(); }
   if(document.visibilityState === 'visible' && state.listen) reqWake();
   if(document.visibilityState === 'visible') drawHist();
 });
@@ -1464,7 +1518,7 @@ el.pad.classList.toggle('show', state.pad);
 drawHist();
 el.badge.textContent = NATIVE ? 'APP' : (KEYS.length + ' rows');
 /* off the production host, say so loudly — this is a preview build */
-if(location.hostname !== 'mj-coder83.github.io' || location.pathname.indexOf('cd-lookup-preview') !== -1){
+if(!NATIVE && (location.hostname !== 'mj-coder83.github.io' || location.pathname.indexOf('cd-lookup-preview') !== -1)){
   el.badge.textContent = 'PREVIEW';
   el.badge.style.color = '#ffb454';
   el.badge.style.borderColor = '#ffb45455';
@@ -1490,7 +1544,7 @@ if('serviceWorker' in navigator){
 
 /* ---------- DU numbers (one or more per location) ---------- */
 const DU_KEY = 'cd.du';
-function duGet(){ try{ return JSON.parse(localStorage.getItem(DU_KEY) || '{}'); }catch(e){ return {}; } }
+function duGet(){ return readStore(DU_KEY, {}, false); }
 function duSave(d){ try{ localStorage.setItem(DU_KEY, JSON.stringify(d)); }catch(e){} }
 function duFor(k){ const d = duGet(); return Array.isArray(d[k]) ? d[k] : []; }
 let duKey = null;
@@ -1511,7 +1565,8 @@ function drawDuArea(){
     area.innerHTML = '<button class="duadd ask" id="duAddArea">Which DU is at MA' + k +
                      '?  ＋ Add DU</button>';
   }
-  document.getElementById('duAddArea').onclick = function(){ duOpen(k); };
+  const addBtn = document.getElementById('duAddArea');
+  if(addBtn) addBtn.onclick = function(){ duOpen(k); };
 }
 
 function duDrawList(){
@@ -1543,6 +1598,8 @@ function duClose(){
 function duAddValue(k, v){
   v = String(v).replace(/\D/g, '');
   if(!v) return false;
+  if(v.length > 3) v = v.slice(-3);
+  v = pad3(v);
   const db = duGet();
   const list = Array.isArray(db[k]) ? db[k].slice() : [];
   if(list.indexOf(v) !== -1) return false;
@@ -1554,14 +1611,27 @@ function duAddValue(k, v){
   recordDu(k, v);
   return true;
 }
+function purgeDuFromHistory(k, value){
+  const h = histGet();
+  let touched = false;
+  h.forEach(function(x){
+    if(x.k !== k) return;
+    const dus = rowDus(x).filter(function(v){ return v !== value; });
+    if(dus.length !== rowDus(x).length){ x.u = dus; delete x.d; touched = true; }
+  });
+  if(touched) histSave(h);
+}
+
 function duRemoveAt(i){
   if(!duKey) return;
   const k = duKey;
   const db = duGet();
   const list = Array.isArray(db[k]) ? db[k].slice() : [];
+  const removed = list[i];
   list.splice(i, 1);
   if(list.length) db[k] = list; else delete db[k];
   duSave(db);
+  if(removed) purgeDuFromHistory(k, removed);
   duDrawList(); refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
 }
 function duRemoveValue(k, v){
@@ -1569,13 +1639,16 @@ function duRemoveValue(k, v){
   const list = (Array.isArray(db[k]) ? db[k] : []).filter(function(x){ return x !== v; });
   if(list.length) db[k] = list; else delete db[k];
   duSave(db);
+  purgeDuFromHistory(k, v);
   refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
 function duClearAll(k){
   const db = duGet();
+  const gone = (Array.isArray(db[k]) ? db[k].slice() : []);
   delete db[k];
   duSave(db);
+  gone.forEach(function(v){ purgeDuFromHistory(k, v); });
   refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
@@ -1748,7 +1821,7 @@ function showReverse(q, x, hits){
 
 /* ---------- location notes ---------- */
 const NOTES_KEY = 'cd.notes';
-function notesGet(){ try{ return JSON.parse(localStorage.getItem(NOTES_KEY) || '{}'); }catch(e){ return {}; } }
+function notesGet(){ return readStore(NOTES_KEY, {}, false); }
 function notesSave(n){ try{ localStorage.setItem(NOTES_KEY, JSON.stringify(n)); }catch(e){} }
 function noteFor(k){ const n = notesGet(); return (n[k] || '').trim(); }
 let noteKey = null;
@@ -1822,7 +1895,7 @@ function weekStart(d){
   return x;
 }
 function ymd(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
-function cpmStore(){ try{ return JSON.parse(localStorage.getItem(CPM_KEY) || '{}'); }catch(e){ return {}; } }
+function cpmStore(){ return readStore(CPM_KEY, {}, false); }
 function cpmSave(){
   try{
     const keys = Object.keys(cpmDb).sort();
@@ -1843,8 +1916,16 @@ function wkLabel(key){
   return 'Sun ' + d.toLocaleDateString([], o) + ' – Sat ' + e.toLocaleDateString([], o);
 }
 
-const week = weekStart(new Date());
-const weekKey = ymd(week);
+let week = weekStart(new Date());
+let weekKey = ymd(week);
+function refreshWeek(){
+  const nk = ymd(weekStart(new Date()));
+  if(nk === weekKey) return false;
+  weekKey = nk; week = weekStart(new Date());
+  if(typeof cpmRenderButton === 'function') cpmRenderButton();
+  if(typeof drawWeeks === 'function') drawWeeks();
+  return true;
+}
 const cpmDb = cpmStore();
 let viewKey = weekKey;
 
