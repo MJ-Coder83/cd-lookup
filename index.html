@@ -813,8 +813,8 @@ el.tWake.onclick = function(){
   el.tWake.classList.toggle('on', state.wake);
   savePrefs();
   if(state.wake){
-    setStatus('Wake word on — say “locator” then the MA or command');
-    if(state.listen) setListen(true); else setListen(true);
+    if(!state.listen) setListen(true);
+    setTimeout(function(){ setStatus('Wake word on — say “locator”, then the MA or a command'); }, 60);
   } else {
     setStatus('Wake word off');
   }
