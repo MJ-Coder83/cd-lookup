@@ -214,6 +214,8 @@
   .micbtn{width:44px;flex:none;border-radius:12px;border:1px solid #2b3540;background:#141c24;
           color:#9aa6b4;font-size:17px;cursor:pointer;display:grid;place-items:center}
   .micbtn:active{background:#1d2937}
+  button, .chip, .hrow, .day{transition:transform .07s ease, filter .07s ease}
+  button.pressed, .chip.pressed, .hrow.pressed, .day.pressed{transform:scale(.965);filter:brightness(1.25)}
   .micbtn.sm{width:34px;height:34px;font-size:14px;border-radius:10px}
   .nta{width:100%;min-height:110px;resize:vertical;background:#0f1419;border:1px solid #2b3540;
        border-radius:13px;color:var(--txt);font-size:15px;line-height:1.45;font-family:inherit;
@@ -486,7 +488,7 @@ const el = {
 const state = { listen:false, speak:true, pad:false, wake:false, recentsCursor:0, key:null, cd:null,
                 rec:null, recActive:false, lastSpoken:'', wake:null,
                 speaking:false, suppressUntil:0, spokenKey:null, spokenAt:0, lastHeard:'', lastHeardAt:0,
-                lastInterim:'' };
+                lastInterim:'', wakeGraceUntil:0 };
 
 /* ---------- prefs ---------- */
 function savePrefs(){
@@ -566,12 +568,25 @@ function say(text){
 }
 
 function buzz(kind){
-  if(!NATIVE || !NP.Haptics) return;
-  try{
-    if(kind === 'done') NP.Haptics.notification({type:'SUCCESS'});
-    else NP.Haptics.impact({style:'MEDIUM'});
-  }catch(e){}
+  if(NATIVE && NP.Haptics){
+    try{
+      if(kind === 'done') NP.Haptics.notification({type:'SUCCESS'});
+      else if(kind === 'tap') NP.Haptics.impact({style:'LIGHT'});
+      else NP.Haptics.impact({style:'MEDIUM'});
+      return;
+    }catch(e){}
+  }
+  if(kind === 'tap' && navigator.vibrate){ try{ navigator.vibrate(8); }catch(e){} }
 }
+
+/* every control answers back: light buzz + a press state */
+document.addEventListener('pointerdown', function(e){
+  const hit = e.target.closest('button, .chip, .hrow, .day, .tgl');
+  if(!hit || hit.disabled) return;
+  hit.classList.add('pressed');
+  setTimeout(function(){ hit.classList.remove('pressed'); }, 130);
+  if(!hit.classList.contains('nohaptic')) buzz('tap');
+}, true);
 
 function speakRow(key){
   state.spokenKey = String(key);
@@ -872,15 +887,26 @@ function handlePhrase(text){
   /* wake word: with it on, nothing is acted on unless the phrase starts with it */
   if(state.wake){
     const w = matchWake(t);
-    if(!w){
+    const inGrace = Date.now() < (state.wakeGraceUntil || 0);
+    if(!w && !inGrace){
       const heard = normSpeech(t);
       if(/\b(stop|quiet|silence)\b/.test(heard)){ setListen(false); setStatus('Listening off'); }
       else setStatus('ignored “' + heard + '” — say “' + wakeCfg().word + '” first');
       return;
     }
-    t = (w.rest || '').trim();
-    if(!t){ say('Yes?'); setStatus('Trigger heard — go ahead'); return; }
-    setStatus('“' + w.matched + '” → “' + t + '”');
+    if(w){
+      t = (w.rest || '').trim();
+      if(!t){
+        /* trigger alone: stay on the mic, say nothing, and accept the next phrase directly */
+        state.wakeGraceUntil = Date.now() + 10000;
+        buzz('hit');
+        setStatus('Go ahead — say the MA number');
+        if(state.listen && !state.recActive && !state.speaking) startRec();
+        return;
+      }
+      setStatus('“' + w.matched + '” → “' + t + '”');
+    }
+    state.wakeGraceUntil = 0;
   }
 
   const flatIn = normSpeech(t);
