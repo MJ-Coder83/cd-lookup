@@ -148,6 +148,27 @@
   .sfoot .btn{margin-top:0}
   .day input:disabled{opacity:.7;color:#9aa6b4;background:#0c1116}
   .hrow .hw{font-size:13px;color:#9aa6b4;letter-spacing:.02em}
+  .ducard{display:flex;align-items:center;gap:10px;margin-top:10px;background:#151f2b;border:1px solid #26384c;
+          border-left:3px solid #4aa8ff;border-radius:13px;padding:11px 13px}
+  .ducard .dl{font-size:10.5px;letter-spacing:.14em;color:#7f9bb8;font-weight:700}
+  .ducard .dv{flex:1;font-size:16px;font-weight:700;color:#bfe0ff;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+  .ducard .de{background:none;border:0;color:var(--dim);font-size:12px;cursor:pointer}
+  .duadd{margin-top:10px;width:100%;background:transparent;border:1px dashed #2b3540;color:#6f7b8a;
+         border-radius:12px;padding:10px;font-size:12.5px;cursor:pointer}
+  .hrow .du{background:none;border:0;color:#4aa8ff;font-size:11px;font-weight:700;cursor:pointer;padding:0 2px;margin-left:4px}
+  .dulist{display:flex;flex-direction:column;gap:7px;margin-top:14px}
+  .duitem{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--line);
+          border-radius:12px;padding:10px 12px;font-size:16px;font-weight:700;color:#bfe0ff;font-variant-numeric:tabular-nums}
+  .duitem .idx{font-size:11px;color:#6f7b8a;letter-spacing:.1em}
+  .duitem button{margin-left:auto;background:none;border:0;color:var(--dim);font-size:15px;cursor:pointer}
+  .duempty{color:#5b6673;font-size:13px;padding:4px}
+  .durow{display:flex;gap:8px;margin-top:12px}
+  .durow input{flex:1;background:#0f1419;border:1px solid #2b3540;border-radius:12px;color:var(--txt);
+               font-size:17px;font-weight:700;text-align:center;padding:12px;outline:none;
+               font-variant-numeric:tabular-nums;letter-spacing:.1em}
+  .durow input:focus{border-color:#4aa8ff66}
+  .durow button{background:#16283c;border:1px solid #4aa8ff55;color:#bfe0ff;border-radius:12px;
+                padding:0 18px;font-size:14px;font-weight:700;cursor:pointer}
   .notice{margin-top:10px}
   .notecard{display:flex;gap:10px;align-items:flex-start;background:#1b2530;border:1px solid #33401f;
             border-left:3px solid var(--warn);border-radius:13px;padding:11px 13px;font-size:13.5px;
@@ -190,6 +211,8 @@
     <div class="sub" id="sub">Type or say a location number</div>
     <div class="chips" id="chips"></div>
   </div>
+
+  <div id="duArea"></div>
 
   <div class="notice" id="noteArea"></div>
 
@@ -274,6 +297,24 @@
       <button class="btn" id="noteDelete">Delete</button>
       <button class="btn" id="noteSave" style="border-color:#3ddc9766;color:#3ddc97">Save note</button>
     </div>
+  </div>
+</div>
+
+<div class="modal" id="duModal">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="DU numbers">
+    <div class="shead">
+      <div>
+        <div class="stitle">DU numbers</div>
+        <div class="ssub" id="duSub">MA000</div>
+      </div>
+      <button class="sx" id="duClose" aria-label="Close">✕</button>
+    </div>
+    <div class="dulist" id="duList"></div>
+    <div class="durow">
+      <input id="duInput" inputmode="numeric" maxlength="6" placeholder="000" autocomplete="off">
+      <button id="duAddBtn">Add</button>
+    </div>
+    <div class="sfoot"><button class="btn" id="duDone">Done</button></div>
   </div>
 </div>
 
@@ -388,7 +429,10 @@ function say(text){
 function speakRow(key, cd){
   state.spokenKey = String(key);
   state.spokenAt = Date.now();
-  say('M A ' + spell(key) + '. C D ' + spell(cd) + '.');
+  const dus = duFor(key);
+  let line = 'M A ' + spell(key) + '. C D ' + spell(cd) + '.';
+  if(dus.length) line += ' D U ' + dus.map(spell).join(', ') + '.';
+  say(line);
 }
 
 /* ---------- history ---------- */
@@ -440,6 +484,8 @@ function drawHist(){
            '<span class="ht">' + timeAgo(x.t) + '</span>' +
            '<button class="np' + (note ? '' : ' empty') + '" data-nk="' + x.k +
              '" title="' + (note ? 'Edit note' : 'Add note') + '">✎</button>' +
+           (duFor(x.k).length ? '<button class="du" data-duk="' + x.k + '" title="DU ' +
+             duFor(x.k).join(', ') + '">D·' + duFor(x.k).length + '</button>' : '') +
            '<span class="hc">' + x.c + '</span><span class="sp">🔊</span></div>';
   }).join('');
   Array.prototype.forEach.call(el.hist.querySelectorAll('.hrow'), function(row){
@@ -447,6 +493,9 @@ function drawHist(){
   });
   Array.prototype.forEach.call(el.hist.querySelectorAll('.np'), function(b){
     b.onclick = function(ev){ ev.stopPropagation(); noteOpen(b.dataset.nk); };
+  });
+  Array.prototype.forEach.call(el.hist.querySelectorAll('.du'), function(b){
+    b.onclick = function(ev){ ev.stopPropagation(); duOpen(b.dataset.duk); };
   });
 }
 
@@ -460,6 +509,7 @@ function render(spoken){
     el.sub.textContent = 'Type or say a location number';
     state.key = state.cd = null;
     drawNoteArea();
+    drawDuArea();
     return;
   }
   const key = pad3(raw);
@@ -472,11 +522,13 @@ function render(spoken){
     el.sub.textContent = 'MA' + key;
     histQueue(key, cd, !!spoken);
     drawNoteArea();
+    drawDuArea();
     if(spoken) speakRow(key, cd);
     return;
   }
   state.cd = null;
   drawNoteArea();
+  drawDuArea();
   el.out.className = 'out miss';
   el.cd.textContent = 'Not on the sheet';
   el.sub.textContent = 'MA' + key + ' isn’t listed';
@@ -504,6 +556,35 @@ function handlePhrase(text){
   const probe = parsePhrase(t);
   if(probe && probe === state.spokenKey && (Date.now() - state.spokenAt) < 5000){
     return;                                      /* heard our own announcement */
+  }
+
+  /* ---- DU by voice: works while a location is on screen, no touch needed ---- */
+  const flat = t.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const duWords = '(?:d\\s*u|du|delivery unit)';
+  const duLive = state.key && state.cd !== null && state.cd !== undefined;
+
+  const mDel = flat.match(new RegExp('^(clear|remove|delete|wipe)\\s+' + duWords + '\\s*(.*)$'));
+  if(mDel){
+    if(!duLive){ say('Look up a location first.'); return; }
+    const rest = mDel[2] ? parsePhrase(mDel[2]) : '';
+    if(rest){
+      duRemoveValue(state.key, rest);
+      say('D U ' + spell(rest) + ' removed.');
+    } else {
+      duClearAll(state.key);
+      say('D U cleared for M A ' + spell(state.key) + '.');
+    }
+    return;
+  }
+
+  const mDu = flat.match(new RegExp('^' + duWords + '\\s+(.+)$'));
+  if(mDu){
+    if(!duLive){ say('Look up a location first.'); return; }
+    const digits = parsePhrase(mDu[1]);
+    if(!digits){ say('Say the D U number.'); return; }
+    const added = duAddValue(state.key, digits);
+    say('D U ' + spell(digits) + (added ? ' saved for M A ' : ' is already on M A ') + spell(state.key) + '.');
+    return;
   }
   const hasDigitish = /[0-9]/.test(t) || t.split(' ').some(function(w){ return WORD2DIGIT[w] !== undefined; });
   if(!hasDigitish){
@@ -865,6 +946,111 @@ if('serviceWorker' in navigator){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('./sw.js').catch(function(){}); });
 }
 
+/* ---------- DU numbers (one or more per location) ---------- */
+const DU_KEY = 'cd.du';
+function duGet(){ try{ return JSON.parse(localStorage.getItem(DU_KEY) || '{}'); }catch(e){ return {}; } }
+function duSave(d){ try{ localStorage.setItem(DU_KEY, JSON.stringify(d)); }catch(e){} }
+function duFor(k){ const d = duGet(); return Array.isArray(d[k]) ? d[k] : []; }
+let duKey = null;
+
+function drawDuArea(){
+  const area = document.getElementById('duArea');
+  if(!area) return;
+  const k = state.key;
+  if(!k || state.cd === null || state.cd === undefined){ area.innerHTML = ''; return; }
+  const list = duFor(k);
+  if(list.length){
+    area.innerHTML = '<div class="ducard"><span class="dl">DU</span><span class="dv"></span>' +
+                     '<button class="de" id="duEditBtn">edit</button></div>';
+    area.querySelector('.dv').textContent = list.join('  ·  ');
+    document.getElementById('duEditBtn').onclick = function(){ duOpen(k); };
+  } else {
+    area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add DU for MA' + k + '</button>';
+    document.getElementById('duAddArea').onclick = function(){ duOpen(k); };
+  }
+}
+
+function duDrawList(){
+  const box = document.getElementById('duList');
+  const list = duFor(duKey);
+  if(!list.length){ box.innerHTML = '<div class="duempty">No DU numbers yet</div>'; return; }
+  box.innerHTML = list.map(function(v, i){
+    return '<div class="duitem"><span class="idx">' + (i + 1) + '</span>' + v +
+           '<button data-i="' + i + '">✕</button></div>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('.duitem button'), function(b){
+    b.onclick = function(){ duRemoveAt(Number(b.dataset.i)); };
+  });
+}
+
+function duOpen(k){
+  if(!k) return;
+  duKey = k;
+  document.getElementById('duSub').textContent = 'MA' + k + (DATA[k] ? '  ·  CD ' + DATA[k] : '');
+  document.getElementById('duInput').value = '';
+  duDrawList();
+  document.getElementById('duModal').classList.add('show');
+}
+function duClose(){
+  document.getElementById('duModal').classList.remove('show');
+  duKey = null;
+  drawDuArea(); drawHist();
+}
+function duAddValue(k, v){
+  v = String(v).replace(/\D/g, '');
+  if(!v) return false;
+  const db = duGet();
+  const list = Array.isArray(db[k]) ? db[k].slice() : [];
+  if(list.indexOf(v) !== -1) return false;
+  list.push(v);
+  db[k] = list;
+  duSave(db);
+  drawDuArea(); drawHist();
+  if(duKey === k) duDrawList();
+  return true;
+}
+function duRemoveAt(i){
+  if(!duKey) return;
+  const db = duGet();
+  const list = Array.isArray(db[duKey]) ? db[duKey].slice() : [];
+  list.splice(i, 1);
+  if(list.length) db[duKey] = list; else delete db[duKey];
+  duSave(db);
+  duDrawList(); drawDuArea(); drawHist();
+}
+function duRemoveValue(k, v){
+  const db = duGet();
+  const list = (Array.isArray(db[k]) ? db[k] : []).filter(function(x){ return x !== v; });
+  if(list.length) db[k] = list; else delete db[k];
+  duSave(db);
+  drawDuArea(); drawHist();
+  if(duKey === k) duDrawList();
+}
+function duClearAll(k){
+  const db = duGet();
+  delete db[k];
+  duSave(db);
+  drawDuArea(); drawHist();
+  if(duKey === k) duDrawList();
+}
+
+document.getElementById('duClose').onclick = duClose;
+document.getElementById('duDone').onclick = duClose;
+document.getElementById('duModal').addEventListener('click', function(e){
+  if(e.target.id === 'duModal') duClose();
+});
+document.getElementById('duAddBtn').onclick = function(){
+  const inp = document.getElementById('duInput');
+  const v = inp.value.replace(/\D/g, '');
+  if(!v){ inp.focus(); return; }
+  duAddValue(duKey, v);
+  inp.value = '';
+  inp.focus();
+};
+document.getElementById('duInput').addEventListener('keydown', function(e){
+  if(e.key === 'Enter') document.getElementById('duAddBtn').click();
+});
+
 /* ---------- location notes ---------- */
 const NOTES_KEY = 'cd.notes';
 function notesGet(){ try{ return JSON.parse(localStorage.getItem(NOTES_KEY) || '{}'); }catch(e){ return {}; } }
@@ -1068,6 +1254,7 @@ document.getElementById('wksClear').onclick = function(){
 };
 document.addEventListener('keydown', function(e){
   if(e.key === 'Escape'){
+    if(document.getElementById('duModal').classList.contains('show')){ duClose(); return; }
     if(document.getElementById('noteModal').classList.contains('show')){ noteClose(); return; }
     cpmClose();
   }
@@ -1076,6 +1263,7 @@ document.addEventListener('keydown', function(e){
 cpmRenderButton();
 drawWeeks();
 drawNoteArea();
+drawDuArea();
 
 window.CD = { parsePhrase: parsePhrase, handlePhrase: handlePhrase, state: state, say: say, startRec: startRec,
               cpm: { average: cpmAverage, vals: cpmVals, key: weekKey, db: cpmDb, open: cpmOpen, close: cpmClose },
