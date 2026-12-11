@@ -243,7 +243,7 @@
   <div class="status" id="status">Tap the mic and say a number</div>
 
   <div class="out" id="out">
-    <div class="caplbl" id="capLbl">LOCATION</div>
+    <div class="caplbl" id="capLbl">CD · CHECK</div>
     <div class="cd" id="cd">—</div>
     <div class="sub" id="sub">Type or say an MA number</div>
     <div class="chips" id="chips"></div>
@@ -296,7 +296,7 @@
   </div>
 
   <div class="panel" id="listPanel">
-    <input class="find" id="find" placeholder="Search MA, location or DU" autocomplete="off" spellcheck="false">
+    <input class="find" id="find" placeholder="Search MA, CD or DU" autocomplete="off" spellcheck="false">
     <div class="rows" id="rows"></div>
   </div>
 
@@ -604,7 +604,7 @@ function speakRow(key){
   state.spokenKey = String(key);
   state.spokenAt = Date.now();
   const dus = duFor(key);
-  let line = 'M A ' + spell(key) + '. Location ' + spell(DATA[key]) + '.';
+  let line = 'M A ' + spell(key) + '. C D ' + spell(DATA[key]) + '.';
   line += dus.length ? ' D U ' + dus.map(spell).join(', ') + '.' : ' No D U yet.';
   say(line);
 }
@@ -656,7 +656,7 @@ function visitFor(key){
    A delivery holds at most 3 DUs — a fourth starts a fresh delivery row. */
 const MAX_DU_PER_DELIVERY = 3;
 
-/* a location looked up with no DU yet still lands in recents as a pending row */
+/* an MA looked up with no DU yet still lands in recents as a pending row */
 function ensurePlaceholder(key){
   const h = histGet();
   const newest = h.find(function(x){ return x.k === key; });
@@ -871,7 +871,7 @@ function render(spoken){
   el.chips.innerHTML = '';
   if(!raw){
     el.out.className = 'out idle'; el.cd.textContent = '—';
-    el.sub.textContent = 'Type or say a location number';
+    el.sub.textContent = 'Type or say an MA number';
     state.key = state.cd = null;
     drawNoteArea();
     drawDuArea();
@@ -987,7 +987,7 @@ function handlePhrase(text){
     if(row){
       const ds = rowDus(row);
       buzz('done');
-      say('Ticked off M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) +
+      say('Ticked off M A ' + spell(state.key) + ', C D ' + spell(DATA[state.key]) +
           (ds.length ? ', D U ' + ds.map(spell).join(', ') : '') + '. ' +
           pendingCount() + ' pending.');
     } else say('Nothing to tick off for that M A.');
@@ -1014,32 +1014,32 @@ function handlePhrase(text){
     return;
   }
 
-  /* ---- DU by voice: works while a location is on screen, no touch needed ---- */
+  /* ---- DU by voice: works while an MA is on screen, no touch needed ---- */
   const flat = t.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const duWords = '(?:d\\s*u|du|delivery unit)';
   const duLive = locLive();
 
   const mDel = flat.match(new RegExp('^(clear|remove|delete|wipe)\\s+' + duWords + '\\s*(.*)$'));
   if(mDel){
-    if(!duLive){ say('Look up a location first.'); return; }
+    if(!duLive){ say('Look up an MA first.'); return; }
     const rest = mDel[2] ? parsePhrase(mDel[2]) : '';
     if(rest){
       duRemoveValue(state.key, rest);
-      say('D U ' + spell(rest) + ' removed from location ' + spell(DATA[state.key]) + '.');
+      say('D U ' + spell(rest) + ' removed from M A ' + spell(state.key) + '.');
     } else {
       duClearAll(state.key);
-      say('D U cleared for M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) + '.');
+      say('D U cleared for M A ' + spell(state.key) + ', C D ' + spell(DATA[state.key]) + '.');
     }
     return;
   }
 
   const mDu = flat.match(new RegExp('^' + duWords + '\\s+(.+)$'));
   if(mDu){
-    if(!duLive){ say('Look up a location first.'); return; }
+    if(!duLive){ say('Look up an MA first.'); return; }
     const digits = parsePhrase(mDu[1]);
     if(!digits){ say('Say the D U number.'); return; }
     const added = duAddValue(state.key, digits);
-    const tail = ' M A ' + spell(state.key) + ', location ' + spell(DATA[state.key]) + '.';
+    const tail = ' M A ' + spell(state.key) + ', C D ' + spell(DATA[state.key]) + '.';
     say('D U ' + spell(digits) + (added ? ' saved for' : ' is already on') + tail);
     return;
   }
@@ -1486,7 +1486,7 @@ function showPanel(which){
 document.getElementById('segPlan').onclick = function(){ showPanel('plan'); };
 document.getElementById('segList').onclick = function(){ showPanel('list'); };
 
-/* search: location or CD */
+/* search: MA or CD */
 el.find.addEventListener('input', function(){
   const q = el.find.value.trim().toLowerCase();
   let firstHit = null;
@@ -1598,7 +1598,7 @@ function duDrawList(){
 function duOpen(k){
   if(!k) return;
   duKey = k;
-  document.getElementById('duSub').textContent = 'MA' + k + '  ·  location ' + DATA[k];
+  document.getElementById('duSub').textContent = 'MA' + k + '  ·  C D ' + DATA[k];
   document.getElementById('duInput').value = '';
   duDrawList();
   document.getElementById('duModal').classList.add('show');
@@ -1791,7 +1791,7 @@ function speakRecents(from){
   const slice = h.slice(start, start + 3);
   if(!slice.length){ say('That is the end of the recents.'); return; }
   const lines = slice.map(function(x, i){
-    const loc = (DATA[x.k] !== undefined) ? ', location ' + spell(DATA[x.k]) : '';
+    const loc = (DATA[x.k] !== undefined) ? ', C D ' + spell(DATA[x.k]) : '';
     const ds = rowDus(x);
     const tm = new Date(x.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
     return (start + i + 1) + '. M A ' + spell(x.k) + loc + '. ' +
@@ -1807,7 +1807,7 @@ function speakReverse(q){
   const x = hits[0];
   const ds = rowDus(x);
   let line = 'D U ' + spell(q) + ' is at M A ' + spell(x.k) +
-             ', location ' + spell(DATA[x.k]) + '.';
+             ', C D ' + spell(DATA[x.k]) + '.';
   if(ds.length > 1) line += ' That delivery also has D U ' + ds.filter(function(v){ return v !== q; }).map(spell).join(', ') + '.';
   if(hits.length > 1) line += ' ' + hits.length + ' entries match.';
   say(line);
@@ -1820,7 +1820,7 @@ function showReverse(q, x, hits){
   el.out.className = 'out ok';
   el.cd.textContent = 'MA' + x.k;
   el.cd.className = 'cd mid';
-  el.sub.textContent = 'DU ' + q + ' → location ' + DATA[x.k] + (hits.length > 1 ? '  ·  ' + hits.length + ' entries' : '');
+  el.sub.textContent = 'DU ' + q + ' → CD ' + DATA[x.k] + (hits.length > 1 ? '  ·  ' + hits.length + ' entries' : '');
   el.chips.innerHTML = hits.slice(0, 5).map(function(v, i){
     const t = new Date(v.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
     return '<div class="chip" data-v="' + v.k + '">' + t + ' · ' + rowDus(v).join('/') + '</div>';
@@ -1857,7 +1857,7 @@ function drawNoteArea(){
 function noteOpen(k){
   if(!k) return;
   noteKey = k;
-  document.getElementById('noteSub').textContent = 'MA' + k + '  ·  location ' + DATA[k];
+  document.getElementById('noteSub').textContent = 'MA' + k + '  ·  C D ' + DATA[k];
   document.getElementById('noteInput').value = noteFor(k);
   document.getElementById('noteModal').classList.add('show');
   setTimeout(function(){ const t = document.getElementById('noteInput'); if(t) t.focus(); }, 140);
