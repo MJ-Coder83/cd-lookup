@@ -1059,7 +1059,7 @@ function duClearAll(k){
   const db = duGet();
   delete db[k];
   duSave(db);
-  drawDuArea(); drawHist();
+  refreshResult(); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
 
