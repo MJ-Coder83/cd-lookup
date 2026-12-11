@@ -465,24 +465,13 @@ function histPush(key, d){
   drawHist();
 }
 
-/* A DU edit right after a lookup belongs to that visit, not to an older row:
-   - a queued (not yet written) entry just takes the new DU set
-   - an entry younger than 5s is corrected in place
-   - otherwise this is a fresh visit and gets its own row + timestamp */
-function syncLatestHist(key){
-  if(!key) return;
-  const sig = duSig(key);
-  if(histTimer && pendingKey === key){ pendingCd = sig; return; }
-  const h = histGet();
-  const i = h.findIndex(function(x){ return x.k === key; });
-  if(i !== -1 && (Date.now() - h[i].t) < 5000){
-    if((h[i].d || '') === sig) return;
-    h[i].d = sig;
-    try{ localStorage.setItem('cd.hist', JSON.stringify(h)); }catch(e){}
-    drawHist();
-    return;
-  }
-  histPush(key, sig);
+/* Each DU gets its own timestamped row. Adding the first DU also retires the
+   'no DU' row from the lookup that preceded it. */
+function recordDu(key, value){
+  if(!key || !value) return;
+  const h = histGet().filter(function(x){ return !(x.k === key && !x.d); });
+  try{ localStorage.setItem('cd.hist', JSON.stringify(h)); }catch(e){}
+  histPush(key, value);
 }
 /* wait for typing to settle before recording, so 8-3-1 records MA831 once */
 let histTimer = null, pendingKey = null, pendingCd = null;
@@ -518,7 +507,7 @@ function drawHist(){
   if(!h.length){ el.hist.innerHTML = '<div class="empty">Nothing yet</div>'; return; }
   el.hist.innerHTML = h.map(function(x){
     const note = noteFor(x.k);
-    const parts = (x.d || '').split('|').filter(Boolean);
+    const parts = x.d ? [x.d] : [];
     return '<div class="hrow" data-k="' + x.k + '" data-d="' + (x.d || '') + '">' +
              '<span class="hl">MA' + x.k + '</span>' +
              '<span class="hloc">' + (DATA[x.k] !== undefined ? DATA[x.k] : '--') + '</span>' +
@@ -579,7 +568,8 @@ function render(spoken){
   const dus = duFor(key);
   state.key = key;
   if(known){
-    histQueue(key, duSig(key), !!spoken);
+    const dNow = duFor(key);
+    histQueue(key, dNow.length ? dNow[dNow.length - 1] : '', !!spoken);
     refreshResult();
     drawNoteArea();
     drawDuArea();
@@ -1088,8 +1078,9 @@ function duAddValue(k, v){
   list.push(v);
   db[k] = list;
   duSave(db);
-  refreshResult(); refreshLocationDom(k); drawDuArea(); syncLatestHist(k); drawHist();
+  refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
+  recordDu(k, v);
   return true;
 }
 function duRemoveAt(i){
@@ -1100,21 +1091,21 @@ function duRemoveAt(i){
   list.splice(i, 1);
   if(list.length) db[k] = list; else delete db[k];
   duSave(db);
-  duDrawList(); refreshResult(); refreshLocationDom(k); drawDuArea(); syncLatestHist(k); drawHist();
+  duDrawList(); refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
 }
 function duRemoveValue(k, v){
   const db = duGet();
   const list = (Array.isArray(db[k]) ? db[k] : []).filter(function(x){ return x !== v; });
   if(list.length) db[k] = list; else delete db[k];
   duSave(db);
-  refreshResult(); refreshLocationDom(k); drawDuArea(); syncLatestHist(k); drawHist();
+  refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
 function duClearAll(k){
   const db = duGet();
   delete db[k];
   duSave(db);
-  refreshResult(); refreshLocationDom(k); drawDuArea(); syncLatestHist(k); drawHist();
+  refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
 
