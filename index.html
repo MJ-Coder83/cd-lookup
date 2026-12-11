@@ -504,6 +504,17 @@ function drawHist(){
 }
 
 /* ---------- render ---------- */
+function refreshResult(){
+  if(!state.key || DATA[state.key] === undefined) return;
+  const dus = duFor(state.key);
+  state.cd = dus.length ? dus : null;
+  const joined = dus.length ? dus.join(' · ') : 'NO DU YET';
+  el.out.className = 'out ok';
+  el.cd.textContent = joined;
+  el.cd.className = 'cd' + (dus.length === 0 ? ' mid' : joined.length > 12 ? ' long' : joined.length > 3 ? ' mid' : '');
+  el.sub.textContent = 'MA' + state.key;
+}
+
 function render(spoken){
   const raw = el.input.value.replace(/\D/g,'').slice(0,3);
   el.input.value = raw;
@@ -521,13 +532,8 @@ function render(spoken){
   const dus = duFor(key);
   state.key = key;
   if(known){
-    state.cd = dus.length ? dus : null;
-    el.out.className = 'out ok';
-    const joined = dus.length ? dus.join(' · ') : 'NO DU YET';
-    el.cd.textContent = joined;
-    el.cd.className = 'cd' + (dus.length === 0 ? ' mid' : joined.length > 12 ? ' long' : joined.length > 3 ? ' mid' : '');
-    el.sub.textContent = 'MA' + key;
     histQueue(key, dus[0] || '', !!spoken);
+    refreshResult();
     drawNoteArea();
     drawDuArea();
     if(spoken) speakRow(key);
@@ -986,8 +992,7 @@ function drawDuArea(){
   if(!k || DATA[k] === undefined){ area.innerHTML = ''; return; }
   const list = duFor(k);
   if(list.length){
-    area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add another DU for MA' + k +
-                     '   ·   edit</button>';
+    area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add or edit DU numbers for MA' + k + '</button>';
   } else {
     area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add DU for MA' + k + '</button>';
   }
@@ -1029,7 +1034,7 @@ function duAddValue(k, v){
   list.push(v);
   db[k] = list;
   duSave(db);
-  drawDuArea(); drawHist();
+  refreshResult(); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
   return true;
 }
@@ -1040,14 +1045,14 @@ function duRemoveAt(i){
   list.splice(i, 1);
   if(list.length) db[duKey] = list; else delete db[duKey];
   duSave(db);
-  duDrawList(); drawDuArea(); drawHist();
+  duDrawList(); refreshResult(); drawDuArea(); drawHist();
 }
 function duRemoveValue(k, v){
   const db = duGet();
   const list = (Array.isArray(db[k]) ? db[k] : []).filter(function(x){ return x !== v; });
   if(list.length) db[k] = list; else delete db[k];
   duSave(db);
-  drawDuArea(); drawHist();
+  refreshResult(); drawDuArea(); drawHist();
   if(duKey === k) duDrawList();
 }
 function duClearAll(k){
