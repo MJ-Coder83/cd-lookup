@@ -1170,6 +1170,7 @@ function startRec(){
     r.lang = 'en-GB'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function(e){
       state.recLastEvent = Date.now();
+      state.gotResult = true;
       dbg('result', {speaking:state.speaking});
       if(state.speaking) return;
       let finalTxt = '', interimTxt = '';
@@ -1216,7 +1217,10 @@ function startRec(){
         if(interimTimer){ clearTimeout(interimTimer); interimTimer = null; }
         handlePhrase(heard);
       }
-      if(state.listen && !state.speaking && !dictDone) setTimeout(function(){ if(state.listen && !state.speaking && !dictDone) startRec(); }, 300);
+      state.lastEndAt = Date.now();
+  if(state.gotResult){ state.fails = 0; state.gotResult = false; }
+  else { state.fails = (state.fails || 0) + 1; }
+  dbg('session-ended', {fails:state.fails});
     };
     state.rec = r;
     state.recStartedAt = Date.now();
@@ -1570,16 +1574,15 @@ setInterval(function(){
   if(state.speaking || dictDone) return;
   if(Date.now() < (state.suppressUntil || 0)) return;
   if(state.recActive){
-    /* a session that is open but silent is dead: the plugin promise never settles */
+    /* a session that is open but silent is dead: recycle it */
     const idle = Date.now() - (state.recLastEvent || state.recStartedAt || 0);
-    if(idle > 12000){
-      dbg('recycle-stale', {idle:idle});
-      stopRec();
-      setTimeout(function(){ if(state.listen && !state.speaking && !dictDone && !state.recActive) startRec(); }, 120);
-    }
+    if(idle > 12000){ dbg('recycle-stale', {idle:idle}); stopRec(); }
     return;
   }
-  dbg('supervisor-restart');
+  /* back off after sessions that heard nothing, so we stop killing our own mic */
+  const gap = Math.min(4000, 500 * Math.pow(2, Math.min(3, state.fails || 0)));
+  if(Date.now() - (state.lastEndAt || 0) < gap) return;
+  dbg('supervisor-restart', {gap:gap});
   startRec();
 }, 1500);
 
