@@ -1057,12 +1057,64 @@ function handlePhrase(text){
     return;
   }
 
-  /* "add DU" with no number -> open the sheet, microphone already live */
-  if(new RegExp('^(?:add|new|another|next)\\s+' + duWords + '$').test(flat)){
-    if(!duLive){ say('Look up an MA first.'); return; }
+  /* ---- one-word CTAs: the whole app by voice ---- */
+  if(/^(?:add|add du|new|new du|another|next|open du|du add)$/.test(flatIn)){
+    if(!locLive()){ say('Call up an M A first.'); return; }
     duOpen(state.key, true);
     setStatus('DU sheet open — say the number');
     return;
+  }
+  /* edit <du>: change a pallet number already on this MA */
+  const mEdit = flatIn.match(/^(?:edit|change|amend|update|correct|fix)\s+(.+)$/);
+  if(mEdit){
+    if(!locLive()){ say('Call up an M A first.'); return; }
+    const target = parseDuPhrase(mEdit[1]);
+    if(!target){ say('Which D U? Say edit, then the number.'); return; }
+    if(!duFor(state.key).some(function(v){ return duSame(v, target); })){
+      say('D U ' + spell(target) + ' is not on M A ' + spell(state.key) + '.');
+      return;
+    }
+    duOpen(state.key, true, target);
+    setStatus('Editing DU ' + target + ' — say the new number');
+    return;
+  }
+  /* remove <du>, or a bare remove for the last one added */
+  const mRem = flatIn.match(/^(?:remove|delete|scratch|take off)\s+(.+)$/);
+  if(mRem){
+    if(!locLive()){ say('Call up an M A first.'); return; }
+    const target = parseDuPhrase(mRem[1]);
+    if(!target){ say('Which D U? Say remove, then the number.'); return; }
+    if(!duFor(state.key).some(function(v){ return duSame(v, target); })){
+      say('D U ' + spell(target) + ' is not on M A ' + spell(state.key) + '.');
+      return;
+    }
+    duRemoveValue(state.key, duFor(state.key).filter(function(v){ return duSame(v, target); })[0]);
+    say('D U ' + spell(target) + ' removed.');
+    return;
+  }
+  if(/^(?:remove|delete|undo last|last du)$/.test(flatIn)){
+    if(!locLive()){ say('Call up an M A first.'); return; }
+    const list = duFor(state.key);
+    if(!list.length){ say('No D U on this M A.'); return; }
+    const last = list[list.length - 1];
+    duRemoveValue(state.key, last);
+    say('D U ' + spell(last) + ' removed.');
+    return;
+  }
+  if(/^(?:note|notes|memo|remember)$/.test(flatIn)){
+    if(!locLive()){ say('Call up an M A first.'); return; }
+    noteOpen(state.key);
+    setStatus('Note open — say it, or type');
+    return;
+  }
+  if(/^(?:cpm|productivity)$/.test(flatIn)){
+    cpmOpen(); setStatus('CPM open'); return;
+  }
+  if(/^(?:plan|floor ?plan)$/.test(flatIn)){
+    showPanel('plan'); setStatus('Floor plan'); return;
+  }
+  if(/^(?:list|browse|all rows)$/.test(flatIn)){
+    showPanel('list'); setStatus('List'); return;
   }
   const mDu = flat.match(new RegExp('^' + duWords + '\\s+(.+)$'));
   if(mDu){
@@ -1658,14 +1710,17 @@ function duDrawList(){
   });
 }
 
-function duOpen(k, autoListen){
+let duEditFrom = null;
+function duOpen(k, autoListen, editFrom){
   if(!k) return;
   duKey = k;
+  duEditFrom = editFrom || null;
   document.getElementById('duSub').textContent = 'MA' + k + '  ·  C D ' + DATA[k];
   document.getElementById('duInput').value = '';
   duDrawList();
   document.getElementById('duModal').classList.add('show');
   if(autoListen) duListen();
+  else if(duEditFrom) setStatus('Editing DU ' + duEditFrom + ' — tap its ✕ or say a new number');
 }
 
 /* say the number straight into the sheet: fills and adds in one go */
@@ -1686,16 +1741,25 @@ function duListen(round){
       return;
     }
     inp.value = v;
-    const added = duAddValue(duKey, v);
+    let added;
+    if(duEditFrom){
+      added = duRename(duKey, duEditFrom, v);
+      const was = duEditFrom;
+      duEditFrom = null;
+      setStatus(added ? 'DU ' + was + ' changed to ' + v : 'Could not change DU ' + was);
+    } else {
+      added = duAddValue(duKey, v);
+      setStatus((added ? 'DU ' + v + ' added' : 'DU ' + v + ' is already there') + ' — say the next, or tap out');
+    }
     inp.value = '';
     buzz('hit');
-    setStatus((added ? 'DU ' + v + ' added' : 'DU ' + v + ' is already there') + ' — say the next, or tap out');
     if(round < 3) setTimeout(function(){
       if(document.getElementById('duModal').classList.contains('show')) duListen(round + 1);
     }, 1100);
   });
 }
 function duClose(){
+  duEditFrom = null;
   document.getElementById('duModal').classList.remove('show');
   duKey = null;
   drawDuArea(); drawHist();
@@ -1738,6 +1802,32 @@ function duRemoveAt(i){
   if(removed) purgeDuFromHistory(k, removed);
   duDrawList(); refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
 }
+function duRename(k, from, to){
+  to = String(to || '').replace(/\D/g, '').slice(-6);
+  if(!k || !to) return false;
+  const db = duGet();
+  const list = Array.isArray(db[k]) ? db[k].slice() : [];
+  const i = list.findIndex(function(x){ return duSame(x, from); });
+  if(i === -1) return false;
+  if(list.some(function(x, j){ return j !== i && duSame(x, to); })) return false;  /* already there */
+  list[i] = to;
+  db[k] = list;
+  duSave(db);
+  /* keep the log in step */
+  const h = histGet();
+  let touched = false;
+  h.forEach(function(x){
+    if(x.k !== k) return;
+    const dus = rowDus(x);
+    const j = dus.findIndex(function(v){ return duSame(v, from); });
+    if(j !== -1){ dus[j] = to; x.u = dus; delete x.d; touched = true; }
+  });
+  if(touched) histSave(h);
+  refreshResult(); refreshLocationDom(k); drawDuArea(); drawHist();
+  if(duKey === k) duDrawList();
+  return true;
+}
+
 function duRemoveValue(k, v){
   const db = duGet();
   const list = (Array.isArray(db[k]) ? db[k] : []).filter(function(x){ return x !== v; });
