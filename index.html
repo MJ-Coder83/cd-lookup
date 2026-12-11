@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Location → CD</title>
+<title>Location → DU</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
@@ -50,6 +50,8 @@
   .out.miss{border-color:#ffb45440;background:linear-gradient(180deg,#241d12,#171a1f)}
   .out.listening{border-color:#3ddc9733}
   .cd{font-size:84px;line-height:.95;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .cd.mid{font-size:52px}
+  .cd.long{font-size:34px;letter-spacing:0;line-height:1.15}
   .out.miss .cd{font-size:26px;color:var(--warn);font-weight:700}
   .out.idle .cd{font-size:56px;color:#39434f;letter-spacing:0}
   .sub{margin-top:10px;color:var(--dim);font-size:14px;letter-spacing:.06em}
@@ -110,6 +112,7 @@
        font-variant-numeric:tabular-nums;font-size:14px}
   .row:last-child{border-bottom:0}
   .row b{color:var(--accent);font-weight:700}
+  .row b.none{color:#4b5663;font-weight:600}
   .row span{color:#9aa6b4;letter-spacing:.04em}
   .cpm{margin-top:14px;width:100%;display:flex;align-items:center;gap:10px;background:var(--card);
        border:1px solid var(--line);border-radius:15px;padding:14px 16px;cursor:pointer;text-align:left}
@@ -193,7 +196,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="ttl">Location → CD</div>
+    <div class="ttl">Location → DU</div>
     <div class="badge" id="badge">343 rows</div>
   </header>
 
@@ -252,7 +255,7 @@
   </div>
 
   <div class="panel" id="listPanel">
-    <input class="find" id="find" placeholder="Search location or CD" autocomplete="off" spellcheck="false">
+    <input class="find" id="find" placeholder="Search location or DU" autocomplete="off" spellcheck="false">
     <div class="rows" id="rows"></div>
   </div>
 
@@ -373,6 +376,7 @@ function loadPrefs(){
 
 /* ---------- helpers ---------- */
 function pad3(v){ return String(v).padStart(3,'0'); }
+function locLive(){ return !!(state.key && DATA[state.key] !== undefined); }
 function setInput(v){ el.input.value = String(v).replace(/\D/g,'').slice(0,3); }
 function setStatus(t){ el.status.textContent = t; }
 
@@ -426,12 +430,12 @@ function say(text){
   }catch(e){ done(); }
 }
 
-function speakRow(key, cd){
+function speakRow(key){
   state.spokenKey = String(key);
   state.spokenAt = Date.now();
   const dus = duFor(key);
-  let line = 'M A ' + spell(key) + '. C D ' + spell(cd) + '.';
-  if(dus.length) line += ' D U ' + dus.map(spell).join(', ') + '.';
+  const line = 'M A ' + spell(key) + '. ' +
+    (dus.length ? 'D U ' + dus.map(spell).join(', ') + '.' : 'No D U yet.');
   say(line);
 }
 
@@ -484,9 +488,9 @@ function drawHist(){
            '<span class="ht">' + timeAgo(x.t) + '</span>' +
            '<button class="np' + (note ? '' : ' empty') + '" data-nk="' + x.k +
              '" title="' + (note ? 'Edit note' : 'Add note') + '">✎</button>' +
-           (duFor(x.k).length ? '<button class="du" data-duk="' + x.k + '" title="DU ' +
-             duFor(x.k).join(', ') + '">D·' + duFor(x.k).length + '</button>' : '') +
-           '<span class="hc">' + x.c + '</span><span class="sp">🔊</span></div>';
+           (duFor(x.k).length ? '<button class="du" data-duk="' + x.k + '" title="Edit DU">D</button>' : '') +
+           '<span class="hc">' + (duFor(x.k).length ? duFor(x.k).join('·') : '—') +
+             '</span><span class="sp">🔊</span></div>';
   }).join('');
   Array.prototype.forEach.call(el.hist.querySelectorAll('.hrow'), function(row){
     row.onclick = function(){ setInput(row.dataset.k); render(true); };
@@ -513,23 +517,27 @@ function render(spoken){
     return;
   }
   const key = pad3(raw);
-  const cd = DATA[key];
+  const known = DATA[key] !== undefined;
+  const dus = duFor(key);
   state.key = key;
-  if(cd !== undefined){
-    state.cd = cd;
+  if(known){
+    state.cd = dus.length ? dus : null;
     el.out.className = 'out ok';
-    el.cd.textContent = cd;
+    const joined = dus.length ? dus.join(' · ') : 'NO DU YET';
+    el.cd.textContent = joined;
+    el.cd.className = 'cd' + (dus.length === 0 ? ' mid' : joined.length > 12 ? ' long' : joined.length > 3 ? ' mid' : '');
     el.sub.textContent = 'MA' + key;
-    histQueue(key, cd, !!spoken);
+    histQueue(key, dus[0] || '', !!spoken);
     drawNoteArea();
     drawDuArea();
-    if(spoken) speakRow(key, cd);
+    if(spoken) speakRow(key);
     return;
   }
   state.cd = null;
   drawNoteArea();
   drawDuArea();
   el.out.className = 'out miss';
+  el.cd.className = 'cd';
   el.cd.textContent = 'Not on the sheet';
   el.sub.textContent = 'MA' + key + ' isn’t listed';
   const n = parseInt(key,10);
@@ -538,7 +546,8 @@ function render(spoken){
   if(near.length){
     el.chips.innerHTML = near.map(function(v){
       const k = pad3(v);
-      return '<div class="chip" data-v="' + k + '">MA' + k + ' · ' + DATA[k] + '</div>';
+      const dv = duFor(k);
+      return '<div class="chip" data-v="' + k + '">MA' + k + (dv.length ? ' · ' + dv.join('/') : '') + '</div>';
     }).join('');
     Array.prototype.forEach.call(el.chips.querySelectorAll('.chip'), function(c){
       c.onclick = function(){ setInput(c.dataset.v); render(true); };
@@ -575,7 +584,7 @@ function handlePhrase(text){
   /* ---- DU by voice: works while a location is on screen, no touch needed ---- */
   const flat = t.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const duWords = '(?:d\\s*u|du|delivery unit)';
-  const duLive = state.key && state.cd !== null && state.cd !== undefined;
+  const duLive = locLive();
 
   const mDel = flat.match(new RegExp('^(clear|remove|delete|wipe)\\s+' + duWords + '\\s*(.*)$'));
   if(mDel){
@@ -807,7 +816,8 @@ function buildPlan(){
   el.markers.innerHTML = placed.map(function(k){
     const p = PLAN.points[k];
     return '<button class="mk" data-k="' + k + '" style="left:' + p[0] + '%;top:' + p[1] + '%">' +
-           '<span class="mkl">MA' + k + '</span><span class="mkc">' + DATA[k] + '</span></button>';
+           '<span class="mkl">MA' + k + '</span><span class="mkc">' +
+             (duFor(k).length ? duFor(k).join('/') : '—') + '</span></button>';
   }).join('');
   Array.prototype.forEach.call(el.markers.querySelectorAll('.mk'), function(m){
     m.onclick = function(){ selectKey(m.dataset.k, true); };
@@ -820,7 +830,9 @@ function buildPlan(){
   if(el.planimg.complete) fitPlan(); else setTimeout(fitPlan, 300);
 
   el.rows.innerHTML = KEYS.map(function(k){
-    return '<div class="row" data-k="' + k + '"><span>MA' + k + '</span><b>' + DATA[k] + '</b></div>';
+    const dv = duFor(k);
+    return '<div class="row" data-k="' + k + '"><span>MA' + k + '</span>' +
+           '<b class="' + (dv.length ? '' : 'none') + '">' + (dv.length ? dv.join(' · ') : '—') + '</b></div>';
   }).join('');
   Array.prototype.forEach.call(el.rows.querySelectorAll('.row'), function(r){
     r.onclick = function(){ selectKey(r.dataset.k, true); };
@@ -891,15 +903,15 @@ el.find.addEventListener('input', function(){
   const q = el.find.value.trim().toLowerCase();
   let firstHit = null;
   Array.prototype.forEach.call(el.markers.querySelectorAll('.mk'), function(m){
-    const k = m.dataset.k, c = DATA[k];
-    const hit = !q || k.indexOf(q) !== -1 || c === q || c.indexOf(q) === 0;
+    const k = m.dataset.k, dvs = duFor(k);
+    const hit = !q || k.indexOf(q) !== -1 || dvs.some(function(v){ return v.indexOf(q) === 0; });
     m.classList.toggle('dim', !hit);
     m.classList.toggle('hit', !!q && hit);
     if(q && hit && !firstHit) firstHit = k;
   });
   Array.prototype.forEach.call(el.rows.querySelectorAll('.row'), function(r){
-    const k = r.dataset.k, c = DATA[k];
-    const hit = !q || k.indexOf(q) !== -1 || c === q || c.indexOf(q) === 0;
+    const k = r.dataset.k, dvs = duFor(k);
+    const hit = !q || k.indexOf(q) !== -1 || dvs.some(function(v){ return v.indexOf(q) === 0; });
     r.style.display = hit ? '' : 'none';
   });
   if(q && firstHit){ focusKey(firstHit); }
@@ -920,7 +932,7 @@ function flushHist(){
   clearTimeout(histTimer);
   histTimer = null;
   if(pendingKey){ histPush(pendingKey, pendingCd); pendingKey = null; pendingCd = null; }
-  else if(state.key && state.cd !== null && state.cd !== undefined) histPush(state.key, state.cd);
+  else if(state.key && DATA[state.key] !== undefined) histPush(state.key, duFor(state.key)[0] || '');
 }
 window.addEventListener('pagehide', flushHist);
 document.addEventListener('visibilitychange', function(){
@@ -971,17 +983,15 @@ function drawDuArea(){
   const area = document.getElementById('duArea');
   if(!area) return;
   const k = state.key;
-  if(!k || state.cd === null || state.cd === undefined){ area.innerHTML = ''; return; }
+  if(!k || DATA[k] === undefined){ area.innerHTML = ''; return; }
   const list = duFor(k);
   if(list.length){
-    area.innerHTML = '<div class="ducard"><span class="dl">DU</span><span class="dv"></span>' +
-                     '<button class="de" id="duEditBtn">edit</button></div>';
-    area.querySelector('.dv').textContent = list.join('  ·  ');
-    document.getElementById('duEditBtn').onclick = function(){ duOpen(k); };
+    area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add another DU for MA' + k +
+                     '   ·   edit</button>';
   } else {
     area.innerHTML = '<button class="duadd" id="duAddArea">＋ Add DU for MA' + k + '</button>';
-    document.getElementById('duAddArea').onclick = function(){ duOpen(k); };
   }
+  document.getElementById('duAddArea').onclick = function(){ duOpen(k); };
 }
 
 function duDrawList(){
@@ -1000,7 +1010,7 @@ function duDrawList(){
 function duOpen(k){
   if(!k) return;
   duKey = k;
-  document.getElementById('duSub').textContent = 'MA' + k + (DATA[k] ? '  ·  CD ' + DATA[k] : '');
+  document.getElementById('duSub').textContent = 'MA' + k;
   document.getElementById('duInput').value = '';
   duDrawList();
   document.getElementById('duModal').classList.add('show');
@@ -1076,7 +1086,7 @@ function drawNoteArea(){
   const area = document.getElementById('noteArea');
   if(!area) return;
   const k = state.key;
-  if(!k || state.cd === null || state.cd === undefined){ area.innerHTML = ''; return; }
+  if(!k || DATA[k] === undefined){ area.innerHTML = ''; return; }
   const txt = noteFor(k);
   if(txt){
     area.innerHTML = '<div class="notecard"><span class="ni">✎</span><span class="nt"></span>' +
@@ -1092,7 +1102,7 @@ function drawNoteArea(){
 function noteOpen(k){
   if(!k) return;
   noteKey = k;
-  document.getElementById('noteSub').textContent = 'MA' + k + (DATA[k] ? '  ·  CD ' + DATA[k] : '');
+  document.getElementById('noteSub').textContent = 'MA' + k;
   document.getElementById('noteInput').value = noteFor(k);
   document.getElementById('noteModal').classList.add('show');
   setTimeout(function(){ const t = document.getElementById('noteInput'); if(t) t.focus(); }, 140);
