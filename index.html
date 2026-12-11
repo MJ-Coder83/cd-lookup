@@ -44,7 +44,8 @@
   .mic.on{background:#12352a;border-color:#3ddc9766;color:var(--accent);animation:pulse 1.6s ease-in-out infinite}
   .mic.unsup{opacity:.55}
   @keyframes pulse{0%,100%{box-shadow:0 0 0 0 #3ddc9700}50%{box-shadow:0 0 0 7px #3ddc9718}}
-  .status{margin:10px 4px 0;font-size:13px;color:#6f7b8a;min-height:18px}
+  .status{margin:10px 4px 0;font-size:13px;color:#6f7b8a;height:36px;overflow:hidden;
+          display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
   .out{margin-top:14px;border-radius:20px;padding:18px 16px;text-align:center;
        background:var(--card);border:1px solid var(--line);height:172px;overflow:hidden;
        display:flex;flex-direction:column;justify-content:center;align-items:center;transition:.18s}
@@ -58,8 +59,10 @@
   .out.miss .cd{font-size:26px;color:var(--warn);font-weight:700}
   .out.idle .cd{font-size:56px;color:#39434f;letter-spacing:0}
   .sub{margin-top:10px;color:var(--dim);font-size:14px;letter-spacing:.06em}
-  .chips{display:flex;flex-wrap:nowrap;gap:8px;justify-content:center;margin-top:12px;
-         overflow:hidden;max-height:34px}
+  .chips{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-start;margin-top:12px;
+         width:100%;overflow-x:auto;overflow-y:hidden;max-height:40px;-webkit-overflow-scrolling:touch;
+         scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
   .chip{background:var(--card2);border:1px solid var(--line);color:#cfd8e3;border-radius:999px;
         padding:7px 13px;font-size:14px;cursor:pointer;font-variant-numeric:tabular-nums}
   .chip:active{transform:scale(.97)}
@@ -165,7 +168,7 @@
   .hrow .hw{font-size:13px;color:#9aa6b4;letter-spacing:.02em}
   .hrow .hloc{font-size:17px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;
               min-width:28px;text-align:center}
-  .hrow{display:block}
+  #hist .hrow{display:block}
   .hrow.done{opacity:.5}
   .hrow.done .hdus{text-decoration:line-through}
   .hrow .tick{width:26px;height:26px;flex:none;border-radius:9px;border:1px solid #2b3540;background:#0f1419;
@@ -218,6 +221,7 @@
   .micbtn:active{background:#1d2937}
   button, .chip, .hrow, .day{transition:transform .07s ease, filter .07s ease}
   button.pressed, .chip.pressed, .hrow.pressed, .day.pressed{transform:scale(.965);filter:brightness(1.25)}
+  button.mk.pressed{transform:translate(-50%,-50%) scale(calc(var(--inv,1) * .94))}
   .micbtn.sm{width:34px;height:34px;font-size:14px;border-radius:10px}
   .nta{width:100%;min-height:110px;resize:vertical;background:#0f1419;border:1px solid #2b3540;
        border-radius:13px;color:var(--txt);font-size:15px;line-height:1.45;font-family:inherit;
@@ -402,7 +406,7 @@
 <script>
 const DATA = {"001":"60","002":"73","003":"86","004":"02","005":"15","006":"28","007":"41","008":"54","009":"67","010":"58","011":"71","012":"84","013":"00","014":"13","015":"26","016":"39","017":"52","018":"65","019":"78","020":"69","500":"82","501":"95","502":"11","503":"24","504":"37","505":"50","506":"63","507":"76","508":"89","509":"05","510":"93","511":"09","512":"22","513":"35","514":"48","515":"61","516":"74","517":"87","518":"03","519":"16","520":"07","521":"20","522":"33","523":"46","524":"59","525":"72","526":"85","527":"01","528":"14","529":"27","530":"18","531":"31","532":"44","533":"57","534":"70","535":"83","536":"96","537":"12","538":"25","539":"38","540":"29","541":"42","542":"55","543":"68","544":"81","545":"94","546":"10","547":"23","548":"36","549":"49","550":"40","551":"53","552":"66","553":"79","554":"92","555":"08","556":"21","557":"34","558":"47","559":"60","560":"51","561":"64","562":"77","563":"90","564":"06","565":"19","566":"32","567":"45","568":"58","569":"71","570":"62","571":"75","572":"88","573":"04","574":"17","575":"30","576":"43","577":"56","578":"69","579":"82","580":"73","581":"86","582":"02","583":"15","584":"28","585":"41","586":"54","587":"67","588":"80","589":"93","590":"84","591":"00","592":"13","593":"26","594":"39","595":"52","596":"65","597":"78","598":"91","599":"07","600":"89","601":"05","602":"18","603":"31","604":"44","606":"70","607":"83","608":"96","609":"12","610":"03","611":"16","612":"29","613":"42","614":"55","615":"68","616":"81","617":"94","618":"10","619":"23","620":"14","621":"27","622":"40","623":"53","624":"66","625":"79","626":"92","627":"08","628":"21","629":"34","630":"25","631":"38","632":"51","633":"64","634":"77","635":"90","636":"06","637":"19","638":"32","639":"45","640":"36","641":"49","642":"62","643":"75","644":"88","645":"04","646":"17","647":"30","648":"43","649":"56","650":"47","651":"60","652":"73","653":"86","654":"02","655":"15","656":"28","657":"41","658":"54","659":"67","700":"12","701":"12","702":"25","703":"38","704":"51","705":"64","706":"77","707":"90","708":"06","709":"19","710":"10","711":"23","712":"36","713":"49","714":"62","715":"75","716":"88","717":"04","718":"17","719":"30","720":"21","721":"34","722":"47","723":"60","724":"73","725":"86","726":"02","727":"15","728":"28","729":"41","730":"32","731":"45","732":"58","733":"71","734":"84","735":"00","736":"13","737":"26","738":"39","739":"52","740":"43","741":"56","742":"69","743":"82","744":"95","745":"11","746":"24","747":"37","748":"50","749":"63","750":"54","751":"67","752":"80","753":"93","754":"09","755":"22","756":"35","757":"48","758":"61","759":"74","760":"65","761":"78","762":"91","763":"07","764":"20","765":"33","766":"46","767":"59","768":"72","769":"85","770":"76","771":"89","772":"05","773":"18","774":"31","775":"44","776":"57","777":"70","778":"83","779":"96","780":"87","781":"03","782":"16","783":"29","784":"42","785":"55","786":"68","787":"81","788":"94","789":"10","790":"01","791":"14","792":"27","793":"40","794":"53","795":"66","796":"79","797":"92","798":"08","799":"21","800":"06","801":"19","802":"32","803":"45","804":"58","805":"71","806":"84","807":"00","808":"13","809":"26","810":"17","811":"30","812":"43","813":"56","814":"69","815":"82","816":"95","817":"11","818":"24","819":"37","820":"28","821":"41","822":"54","823":"67","824":"80","825":"93","826":"09","827":"22","828":"35","829":"48","830":"39","831":"52","832":"65","833":"78","834":"91","835":"07","836":"20","837":"33","838":"46","839":"59","840":"50","841":"63","842":"76","843":"89","844":"05","845":"18","846":"31","847":"44","848":"57","849":"70","850":"61","851":"74","852":"87","853":"03","854":"16","855":"29","856":"42","857":"55","858":"68","859":"81","860":"72","861":"85","862":"01","863":"14"};
 const KEYS = Object.keys(DATA).sort(function(a, b){ return Number(a) - Number(b); });
-const APP_V = 'v73';          /* keep in step with sw.js — use ./bump.sh */
+const APP_V = 'v74';          /* keep in step with sw.js — use ./bump.sh */
 const DATA_KEYS = 1;
 const DU_KEY = 'cd.du';
 const NOTES_KEY = 'cd.notes';
@@ -508,7 +512,7 @@ const state = { listen:false, speak:true, pad:false, wake:false, recentsCursor:0
 
 /* ---------- prefs ---------- */
 function savePrefs(){
-  try{ localStorage.setItem('cd.prefs', JSON.stringify({listen:state.listen, speak:state.speak, pad:state.pad})); }catch(e){}
+  try{ localStorage.setItem('cd.prefs', JSON.stringify({listen:state.listen, speak:state.speak, pad:state.pad, wake:state.wake === true})); }catch(e){}
 }
 function loadPrefs(){
   try{
@@ -634,7 +638,7 @@ document.addEventListener('scroll', function(){
 /* a real tap (not a scroll drag) on a real button is the only thing that buzzes */
 document.addEventListener('click', function(e){
   const b = e.target.closest('button');
-  if(!b || b.disabled || b.classList.contains('nohaptic')) return;
+  if(!b || b.disabled || b.classList.contains('nohaptic') || b.classList.contains('mk')) return;   /* plan markers stay silent */
   buzz('tap');
 }, true);
 
@@ -654,8 +658,8 @@ function readStore(key, fallback, isArray){
   if(raw === null) return fallback;
   try{
     const v = JSON.parse(raw);
-    if(isArray && !Array.isArray(v)) return fallback;
-    if(!isArray && (v === null || typeof v !== 'object' || Array.isArray(v))) return fallback;
+    if(isArray && !Array.isArray(v)){ try{ localStorage.setItem(key + '.broken', raw); }catch(_){} return fallback; }
+    if(!isArray && (v === null || typeof v !== 'object' || Array.isArray(v))){ try{ localStorage.setItem(key + '.broken', raw); }catch(_){} return fallback; }
     return v;
   }catch(e){
     try{ localStorage.setItem(key + '.broken', raw); }catch(_){}
@@ -665,8 +669,18 @@ function readStore(key, fallback, isArray){
 function histGet(){
   return readStore('cd.hist', [], true).filter(function(x){ return x && typeof x === 'object'; });
 }
+function histogramNoteDropped(n){ if(n > 0) dbg('hist-trim', {dropped:n}); }
 function histSave(h){
-  try{ localStorage.setItem('cd.hist', JSON.stringify(h.slice(0, 200))); }catch(e){}
+  try{
+    if(h.length > 200){
+      const keep = h.filter(function(x){ return !x.done && rowDus(x).length; });   /* never drop pending work */
+      const rest = h.filter(function(x){ return keep.indexOf(x) === -1; });
+      histogramNoteDropped(h.length - 200);
+      localStorage.setItem('cd.hist', JSON.stringify(keep.concat(rest).slice(0, Math.max(200, keep.length))));
+    } else {
+      localStorage.setItem('cd.hist', JSON.stringify(h));
+    }
+  }catch(e){}
 }
 function rowDus(x){
   if(Array.isArray(x.u)) return x.u.slice();
@@ -682,6 +696,10 @@ function isSameSet(a, b){
 let visit = { key: null, t: 0, rowT: null };
 function visitFor(key){
   const now = Date.now();
+  if(visit.rowT){
+    const open = histGet().find(function(x){ return x.k === key && x.t === visit.rowT; });
+    if(!open || (now - open.t) > 6 * 60 * 60 * 1000) visit.rowT = null;   /* stale delivery */
+  }
   if(visit.key === key){
     visit.t = now;                 /* same MA: keep working on the same delivery */
   } else {
@@ -710,15 +728,16 @@ function recordDu(key, value){
   const h = histGet();
   if(visit.rowT){
     const i = h.findIndex(function(x){ return x.k === key && x.t === visit.rowT; });
-    if(i !== -1){
-      if(h[i].done){ visit.rowT = null; }        /* finished delivery stays finished */
+    if(i !== -1 && !h[i].done){
       const dus = rowDus(h[i]);
-      if(dus.some(function(x){ return duSame(x, value); })){ return; }
+      if(dus.indexOf(value) !== -1){ return; }
       if(dus.length < MAX_DU_PER_DELIVERY){
         dus.push(value); h[i].u = dus; delete h[i].d; histSave(h); drawHist();
         return;
       }
       visit.rowT = null;      /* delivery full -> next DU is a new delivery */
+    } else if(i !== -1){
+      visit.rowT = null;      /* the row was ticked off: this pallet is a new delivery */
     }
   }
   const emptyIdx = h.findIndex(function(x){
@@ -775,8 +794,8 @@ function markDone(key, done, rowT){
     if(want){
       target = h.findIndex(function(x){ return x.k === key && x.done; });
     } else {
-      for(let i = h.length - 1; i >= 0; i--){       /* oldest pending first, like "read pending" */
-        if(h[i].k === key && !h[i].done){ target = i; break; }
+      for(let i = h.length - 1; i >= 0; i--){       /* oldest pending delivery, like "read pending" */
+        if(h[i].k === key && !h[i].done && rowDus(h[i]).length){ target = i; break; }
       }
     }
   }
@@ -793,7 +812,7 @@ function logCsv(){
   const line = function(a){ return a.map(function(v){ return '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(','); };
   const body = rows.map(function(x){
     return line([x.k, DATA[x.k] || '', rowDus(x).join(' '), x.done ? 'yes' : 'no',
-                 new Date(x.t).toISOString()]);
+                 (isFinite(Number(x.t)) ? new Date(Number(x.t)).toISOString() : '')]);
   });
   return [line(head)].concat(body).join('\n');
 }
@@ -828,7 +847,7 @@ let histSig = '';
 function drawHist(){
   const all = histGet();
   const sig = JSON.stringify(all) + '|' + histFilter;
-  if(sig === histSig && el.hist.querySelector('.hrow')){ /* unchanged */ }
+  if(sig === histSig && el.hist.querySelector('.hrow')) return;   /* nothing changed */
   histSig = sig;
   const scrollTop = el.hist.scrollTop;
   const pendEl = document.getElementById('pendN');
@@ -921,7 +940,7 @@ function render(spoken){
   state.key = key;
   if(known){
     visitFor(key);
-    if(duFor(key).length === 0) ensurePlaceholder(key);
+    if(duFor(key).length === 0 && (spoken || raw.length === 3)) ensurePlaceholder(key);
     refreshResult();
     drawNoteArea();
     drawDuArea();
@@ -981,7 +1000,7 @@ const CMD_WORDS = {
   done:   ['done','dropped','delivered','tick','ticked','complete','finished'],
   note:   ['note','notes','memo','remember'],
   cpm:    ['cpm','cpms','productivity'],
-  plan:   ['plan','floorplan'],
+  plan:   ['plan','floor plan','floorplan'],
   list:   ['list','browse','rows'],
   recents:['recents','recent','history'],
   pending:['pending','remaining'],
@@ -1090,9 +1109,22 @@ function handlePhrase(text){
   let t = String(text).toLowerCase().trim();
   if(!t) return;
 
+  /* the interim-pause timer and the engine's final result both dispatch the same
+     words; without this a command ran twice ("remove" deleted two pallets) */
+  const dedupe = normSpeech(t);
+  const stamp = Date.now();
+  if(dedupe && dedupe === state.lastPhrase && (stamp - (state.lastPhraseAt2 || 0)) < 1200) return;
+  state.lastPhrase = dedupe;
+  state.lastPhraseAt2 = stamp;
+
   /* commands are distinctive words: obey them even with the wake word armed and
      even while an answer is being spoken (we cut the speech and act) */
-  const flat0 = normSpeech(t);
+  let cmdText = t;
+  if(state.wake === true){
+    const w0 = matchWake(t);
+    if(w0 && (w0.rest || '').trim()) cmdText = w0.rest.trim();   /* "locator add" */
+  }
+  const flat0 = normSpeech(cmdText);
   const cmd = commandFor(flat0);
   if(cmd && ['add','edit','remove','note','cpm','plan','list'].indexOf(cmd) !== -1){
     if(Date.now() < (state.suppressUntil || 0) && isEcho(flat0)) return;
@@ -1214,11 +1246,13 @@ function handlePhrase(text){
   }
   const hasDigitish = /[0-9]/.test(t) || t.split(' ').some(function(w){ return WORD2DIGIT[w] !== undefined; });
   if(!hasDigitish){
-    if(/\b(repeat|again|say again)\b/.test(t)){ if(state.lastSpoken) say(state.lastSpoken); setStatus('Repeating'); return; }
-    if(/\b(clear|reset)\b/.test(t)){ setInput(''); render(); setStatus('Cleared'); return; }
-    if(/\b(stop|quiet|silence|hush)\b/.test(t)){ setListen(false); setStatus('Listening off'); return; }
-    if(/\b(listen|start|go)\b/.test(t)){ setListen(true); return; }
+    if(/^(repeat|again|say again)$/.test(flatIn)){ if(state.lastSpoken) say(state.lastSpoken); setStatus('Repeating'); return; }
+    if(/^(clear|reset)$/.test(flatIn)){ setInput(''); render(); setStatus('Cleared'); return; }
+    if(/^(stop|quiet|silence|hush)$/.test(flatIn)){ setListen(false); setStatus('Listening off'); return; }
+    if(/^(listen|start|go)$/.test(flatIn)){ setListen(true); return; }
+    if(softCmd){ setStatus('Didn’t catch that — say it again'); return; }
   }
+  if(softCmd){ setStatus('Didn’t catch that — say it again'); return; }
   const digits = parsePhrase(t);
   if(!digits){
     if(viaGrace && /(zero|one|two|three|four|five|six|seven|eight|nine|\d)$/.test(normSpeech(t))){
@@ -1269,7 +1303,7 @@ function listenOnce(onText){
     try{ r.stop(); }catch(e){}
     dictDone = false;
     if(txt) onText(txt);
-    if(wasListening && state.listen) setTimeout(function(){ if(state.listen && !state.speaking) startRec(); }, 450);
+    if(wasListening && state.listen && !duKey) setTimeout(function(){ if(state.listen && !state.speaking && !duKey) startRec(); }, 450);
   }
   r.onresult = function(e){
     let fin = '', int = '';
@@ -1301,6 +1335,7 @@ function startRec(){
   if(!SR) return;
   if(state.speaking) return;   /* mic stays shut until the answer has been spoken */
   if(dictDone) return;         /* a field is dictating — do not steal the mic */
+  if(duKey) return;            /* the DU sheet owns the microphone */
   if(state.recActive) return;
   dbg('startRec', {listen:state.listen, wake:state.wake});
   try{
@@ -1346,6 +1381,7 @@ function startRec(){
       }
     };
     r.onend = function(){
+      if(state.rec !== r) return;          /* an older session ending must not touch live state */
       state.recLastEvent = Date.now();
       dbg('onend', {listen:state.listen, speaking:state.speaking, dict:dictDone});
       state.recActive = false;
@@ -1375,9 +1411,11 @@ function startRec(){
   }
 }
 function stopRec(){
-  try{ if(state.rec) state.rec.stop(); }catch(e){}
-  try{ if(state.rec) state.rec.abort && state.rec.abort(); }catch(e){}
+  const r = state.rec;
+  state.rec = null;
   state.recActive = false;
+  try{ if(r) r.stop(); }catch(e){}
+  try{ if(r && r.abort) r.abort(); }catch(e){}
   el.mic.classList.remove('on');
   el.out.classList.remove('listening');
 }
@@ -1540,7 +1578,7 @@ function applyView(){
   el.stage.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
   el.stage.style.setProperty('--s', view.s);
   /* shrink with the map when zoomed out, hold size when zoomed in */
-  el.stage.style.setProperty('--inv', String(Math.min(1, 1 / view.s)));
+  el.stage.style.setProperty('--inv', String(Math.min(6, 1 / view.s)));
   el.stage.classList.toggle('small', view.s < 0.55);
 }
 function clampS(s){ return Math.min(8, Math.max(0.05, s)); }
@@ -1709,7 +1747,7 @@ setInterval(function(){ if(!document.hidden) drawHist(); }, 30000);
 /* keep-listening supervisor: if the mic is supposed to be live but isn't, restart it */
 setInterval(function(){
   if(!state.listen || document.hidden) return;
-  if(state.speaking || dictDone) return;
+  if(state.speaking || dictDone || duKey) return;
   if(Date.now() < (state.suppressUntil || 0)) return;
   if(state.recActive){
     /* a session that is open but silent is dead: recycle it */
@@ -1731,6 +1769,8 @@ el.tSpeak.classList.toggle('on', state.speak);
 el.tPad.classList.toggle('on', state.pad);
 el.pad.classList.toggle('show', state.pad);
 drawHist();
+el.tWake.classList.toggle('on', state.wake);
+paintWake();
 el.badge.textContent = NATIVE ? 'APP' : (KEYS.length + ' rows');
 el.ver.textContent = APP_V;
 el.ver.title = 'Build ' + APP_V;
@@ -1831,11 +1871,16 @@ function duListen(round){
     inp.value = v;
     let added;
     if(duEditFrom){
-      added = duRename(duKey, duEditFrom, v);
       const was = duEditFrom;
-      duEditFrom = null;
-      setStatus(added ? 'DU ' + was + ' changed to ' + v : 'Could not change DU ' + was);
-      if(added){ buzz('hit'); return; }     /* one rename, then stop listening */
+      added = duRename(duKey, was, v);
+      if(added){
+        duEditFrom = null;
+        setStatus('DU ' + was + ' changed to ' + v);
+        buzz('hit');
+        return;                             /* one rename, then stop listening */
+      }
+      setStatus('Could not change DU ' + was + ' — say a different number');
+      return;                               /* stay in edit mode, never add */
     } else {
       added = duAddValue(duKey, v);
       setStatus((added ? 'DU ' + v + ' added' : 'DU ' + v + ' is already there') + ' — say the next, or tap out');
@@ -1859,7 +1904,7 @@ function duAddValue(k, v){
   if(v.length > 6) v = v.slice(-6);          /* the visible tail, as printed on the cage */
   const db = duGet();
   const list = Array.isArray(db[k]) ? db[k].slice() : [];
-  if(list.some(function(x){ return duSame(x, v); })) return false;
+  if(list.indexOf(v) !== -1) return false;
   list.push(v);
   db[k] = list;
   duSave(db);
