@@ -1747,6 +1747,7 @@ function duListen(round){
       const was = duEditFrom;
       duEditFrom = null;
       setStatus(added ? 'DU ' + was + ' changed to ' + v : 'Could not change DU ' + was);
+      if(added){ buzz('hit'); return; }     /* one rename, then stop listening */
     } else {
       added = duAddValue(duKey, v);
       setStatus((added ? 'DU ' + v + ' added' : 'DU ' + v + ' is already there') + ' — say the next, or tap out');
