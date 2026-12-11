@@ -446,7 +446,8 @@ const el = {
 
 const state = { listen:false, speak:true, pad:false, wake:false, recentsCursor:0, key:null, cd:null,
                 rec:null, recActive:false, lastSpoken:'', wake:null,
-                speaking:false, suppressUntil:0, spokenKey:null, spokenAt:0, lastHeard:'', lastHeardAt:0 };
+                speaking:false, suppressUntil:0, spokenKey:null, spokenAt:0, lastHeard:'', lastHeardAt:0,
+                lastInterim:'' };
 
 /* ---------- prefs ---------- */
 function savePrefs(){
@@ -490,7 +491,7 @@ function parsePhrase(text){
 }
 
 /* ---------- speech out ---------- */
-let speechTimer = null;
+let speechTimer = null, interimTimer = null;
 function say(text){
   if(!state.speak || !CAN_SPEAK || !text) return;
   if(state.recActive) stopRec();
@@ -952,8 +953,22 @@ function startRec(){
         const tr = e.results[i][0].transcript;
         if(e.results[i].isFinal) finalTxt += tr + ' '; else interimTxt += tr + ' ';
       }
-      if(interimTxt.trim()) setStatus('“' + interimTxt.trim() + '”');
-      if(finalTxt.trim()) handlePhrase(finalTxt.trim());
+      if(interimTxt.trim()){
+        setStatus('“' + interimTxt.trim() + '”');
+        state.lastInterim = interimTxt.trim();
+        /* engines that never emit a final result: treat a pause as end of phrase */
+        if(interimTimer) clearTimeout(interimTimer);
+        interimTimer = setTimeout(function(){
+          const heard = state.lastInterim;
+          state.lastInterim = '';
+          if(heard) handlePhrase(heard);
+        }, 900);
+      }
+      if(finalTxt.trim()){
+        if(interimTimer){ clearTimeout(interimTimer); interimTimer = null; }
+        state.lastInterim = '';
+        handlePhrase(finalTxt.trim());
+      }
     };
     r.onerror = function(ev){
       if(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'){
@@ -967,6 +982,12 @@ function startRec(){
     };
     r.onend = function(){
       state.recActive = false;
+      if(state.lastInterim){
+        const heard = state.lastInterim;
+        state.lastInterim = '';
+        if(interimTimer){ clearTimeout(interimTimer); interimTimer = null; }
+        handlePhrase(heard);
+      }
       if(state.listen && !state.speaking) setTimeout(function(){ if(state.listen && !state.speaking) startRec(); }, 300);
     };
     state.rec = r;
