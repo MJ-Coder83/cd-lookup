@@ -675,7 +675,7 @@ function recordDu(key, value){
     if(i !== -1){
       if(h[i].done){ visit.rowT = null; }        /* finished delivery stays finished */
       const dus = rowDus(h[i]);
-      if(dus.indexOf(value) !== -1){ return; }
+      if(dus.some(function(x){ return duSame(x, value); })){ return; }
       if(dus.length < MAX_DU_PER_DELIVERY){
         dus.push(value); h[i].u = dus; delete h[i].d; histSave(h); drawHist();
         return;
@@ -1611,11 +1611,10 @@ function duClose(){
 function duAddValue(k, v){
   v = String(v).replace(/\D/g, '');
   if(!v) return false;
-  if(v.length > 3) v = v.slice(-3);
-  v = pad3(v);
+  if(v.length > 6) v = v.slice(-6);          /* the visible tail, as printed on the cage */
   const db = duGet();
   const list = Array.isArray(db[k]) ? db[k].slice() : [];
-  if(list.indexOf(v) !== -1) return false;
+  if(list.some(function(x){ return duSame(x, v); })) return false;
   list.push(v);
   db[k] = list;
   duSave(db);
@@ -1771,10 +1770,17 @@ function matchWake(flat){
   return null;
 }
 
+function duSame(a, b){
+  const x = String(a).replace(/\D/g, ''), y = String(b).replace(/\D/g, '');
+  if(!x || !y) return false;
+  if(x === y) return true;
+  const short = x.length <= y.length ? x : y, long = x.length <= y.length ? y : x;
+  return short.length >= 2 && long.slice(-short.length) === short;
+}
 function findDuHits(q){
   const out = [];
   histGet().forEach(function(x){
-    if(rowDus(x).indexOf(q) !== -1) out.push(x);
+    if(rowDus(x).some(function(v){ return duSame(v, q); })) out.push(x);
   });
   return out;   /* newest first, already ordered */
 }
