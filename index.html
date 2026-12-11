@@ -442,10 +442,10 @@ function NativeSR(){
       if(st === 'denied'){ if(self.onerror) self.onerror({error:'not-allowed'}); if(self.onend) self.onend(); return; }
       if(st === 'prompt'){ if(self.onerror) self.onerror({error:'prompt'}); if(self.onend) self.onend(); return; }
       try{ NP.SpeechRecognition.stop(); }catch(e){}
-      /* partialResults:true never settles this promise on Android (the plugin only
-         emits an event), which leaves the app waiting on a session that is already over.
-         With false the final transcript resolves the call; partials still arrive as events. */
-      return NP.SpeechRecognition.start({language:'en-GB', maxResults:1, partialResults:false, popup:false});
+      /* partialResults must stay true: it is what puts the phone's engine into dictation
+         mode. Its start() promise then never settles, so the session is recycled on our
+         own timer (see the supervisor) and transcripts arrive as partialResults events. */
+      return NP.SpeechRecognition.start({language:'en-GB', maxResults:1, partialResults:true, popup:false});
     }).then(function(res){
       if(!res) return;
       const said = (res && res.matches && res.matches[0]) ? res.matches[0] : '';
