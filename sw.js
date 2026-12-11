@@ -1,4 +1,4 @@
-const V = 'cd-v26';
+const V = 'cd-v27';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './plan.png'];
 
 self.addEventListener('install', e => {
