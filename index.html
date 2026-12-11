@@ -539,6 +539,17 @@ function parsePhrase(text){
   digits = digits.replace(/\D/g,'');
   return digits.slice(-3);
 }
+/* DUs are the tail of a longer pallet number: keep what was said, do not clamp to three */
+function parseDuPhrase(text){
+  let t = String(text).toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  let digits = '';
+  t.split(' ').forEach(function(tk){
+    if(/^\d+$/.test(tk)) digits += tk;
+    else if(WORD2DIGIT[tk] !== undefined) digits += WORD2DIGIT[tk];
+  });
+  digits = digits.replace(/\D/g,'');
+  return digits.slice(-6);
+}
 
 /* ---------- speech out ---------- */
 let speechTimer = null, interimTimer = null;
@@ -1036,7 +1047,7 @@ function handlePhrase(text){
   const mDu = flat.match(new RegExp('^' + duWords + '\\s+(.+)$'));
   if(mDu){
     if(!duLive){ say('Look up an MA first.'); return; }
-    const digits = parsePhrase(mDu[1]);
+    const digits = parseDuPhrase(mDu[1]);
     if(!digits){ say('Say the D U number.'); return; }
     const added = duAddValue(state.key, digits);
     const tail = ' M A ' + spell(state.key) + ', C D ' + spell(DATA[state.key]) + '.';
