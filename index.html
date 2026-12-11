@@ -60,7 +60,8 @@
   .chip{background:var(--card2);border:1px solid var(--line);color:#cfd8e3;border-radius:999px;
         padding:7px 13px;font-size:14px;cursor:pointer;font-variant-numeric:tabular-nums}
   .chip:active{transform:scale(.97)}
-  .toggles{display:flex;gap:8px;margin-top:14px}
+  .toggles{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .tgl{flex:1 1 30%;min-width:96px}
   .tgl{flex:1;background:var(--card);border:1px solid var(--line);color:var(--dim);border-radius:13px;
        padding:12px 8px;font-size:12.5px;cursor:pointer;font-weight:600;letter-spacing:.02em}
   .tgl.on{background:#12352a;border-color:#3ddc9755;color:var(--accent)}
@@ -237,6 +238,7 @@
     <button class="tgl" id="tListen">Keep listening</button>
     <button class="tgl" id="tSpeak">Speak answer</button>
     <button class="tgl" id="tPad">Keypad</button>
+    <button class="tgl" id="tWake">Wake “locator”</button>
   </div>
 
   <button class="cpm" id="cpmBtn" aria-haspopup="dialog">
@@ -371,7 +373,7 @@ const el = {
   listPanel: document.getElementById('listPanel')
 };
 
-const state = { listen:false, speak:true, pad:false, key:null, cd:null,
+const state = { listen:false, speak:true, pad:false, wake:false, recentsCursor:0, key:null, cd:null,
                 rec:null, recActive:false, lastSpoken:'', wake:null,
                 speaking:false, suppressUntil:0, spokenKey:null, spokenAt:0, lastHeard:'', lastHeardAt:0 };
 
@@ -384,6 +386,7 @@ function loadPrefs(){
     const p = JSON.parse(localStorage.getItem('cd.prefs') || '{}');
     if(typeof p.speak === 'boolean') state.speak = p.speak;
     if(typeof p.pad === 'boolean') state.pad = p.pad;
+    if(typeof p.wake === 'boolean') state.wake = p.wake;
     state.listen = false; // never auto-open the mic without a tap
   }catch(e){}
 }
@@ -599,6 +602,13 @@ function render(spoken){
     if(spoken) speakRow(key);
     return;
   }
+  /* not an MA — maybe it is a DU, so answer "where is this pallet?" instead */
+  const duHits = findDuHits(key);
+  if(duHits.length && raw.length === 3){
+    showReverse(key, duHits[0], duHits);
+    return;
+  }
+
   state.cd = null;
   drawNoteArea();
   drawDuArea();
@@ -635,15 +645,46 @@ function isEcho(flat){
 }
 
 function handlePhrase(text){
-  const t = String(text).toLowerCase().trim();
+  let t = String(text).toLowerCase().trim();
   if(!t) return;
   if(state.speaking) return;                     /* never react to our own voice */
+
+  /* wake word: with it on, nothing is acted on unless the phrase starts with it */
+  if(state.wake){
+    const w = normSpeech(t).match(WAKE_RE);
+    if(!w){
+      if(/\b(stop|quiet|silence)\b/.test(normSpeech(t))){ setListen(false); setStatus('Listening off'); }
+      else setStatus('…say “locator” first');
+      return;
+    }
+    t = normSpeech(t).slice(w[0].length).trim();
+    if(!t){ say('Yes?'); setStatus('Listening…'); return; }
+  }
+
   const flatIn = normSpeech(t);
   /* inside the echo window only drop real echoes, so rapid commands stay responsive */
   if(Date.now() < state.suppressUntil && isEcho(flatIn)) return;
   const probe = parsePhrase(t);
   if(probe && probe === state.spokenKey && (Date.now() - state.spokenAt) < 5000){
     return;                                      /* heard our own announcement */
+  }
+
+  /* ---- what MA does this DU belong to? ---- */
+  const mWhere = flatIn.match(/^(?:where is|where's|wheres|find|which ma(?: is)?|which location is|who is)\s+(?:(?:du|d u)\s+)?(.+)$/);
+  if(mWhere){
+    const q = parsePhrase(mWhere[1]) || mWhere[1].replace(/\s/g, '');
+    if(q){ speakReverse(q); return; }
+  }
+
+  /* ---- read the recents out loud ---- */
+  if(/^(read )?(the )?recents?$/.test(flatIn) || /^what are (the )?recents$/.test(flatIn)){
+    state.recentsCursor = 0; speakRecents(0); return;
+  }
+  if(/^(next|more)$/.test(flatIn)){ speakRecents(state.recentsCursor); return; }
+  if(/^(back|previous|go back)$/.test(flatIn)){
+    state.recentsCursor = Math.max(0, state.recentsCursor - 6);
+    speakRecents(state.recentsCursor);
+    return;
   }
 
   /* ---- DU by voice: works while a location is on screen, no touch needed ---- */
@@ -766,10 +807,23 @@ el.tSpeak.onclick = function(){
   if(!state.speak && CAN_SPEAK){ try{ window.speechSynthesis.cancel(); }catch(e){} }
   savePrefs();
 };
+el.tWake.onclick = function(){
+  state.wake = !state.wake;
+  el.tWake.classList.toggle('on', state.wake);
+  savePrefs();
+  if(state.wake){
+    setStatus('Wake word on — say “locator” then the MA or command');
+    if(state.listen) setListen(true); else setListen(true);
+  } else {
+    setStatus('Wake word off');
+  }
+};
 el.tPad.onclick = function(){
   state.pad = !state.pad;
   el.pad.classList.toggle('show', state.pad);
   el.tPad.classList.toggle('on', state.pad);
+el.tWake.classList.toggle('on', state.wake);
+if(state.wake) setStatus('Wake word on — say “locator” then the MA or command');
   savePrefs();
 };
 
@@ -1138,6 +1192,64 @@ document.getElementById('duAddBtn').onclick = function(){
 document.getElementById('duInput').addEventListener('keydown', function(e){
   if(e.key === 'Enter') document.getElementById('duAddBtn').click();
 });
+
+/* ---------- hands-free: wake word, spoken recents, DU -> MA ---------- */
+const WAKE_RE = /^(?:hey |ok |okay )?locator\b\s*/;
+
+function findDuHits(q){
+  const out = [];
+  histGet().forEach(function(x){
+    if(rowDus(x).indexOf(q) !== -1) out.push(x);
+  });
+  return out;   /* newest first, already ordered */
+}
+
+function speakRecents(from){
+  const h = histGet();
+  if(!h.length){ say('No recents yet.'); return; }
+  const start = Math.max(0, from || 0);
+  const slice = h.slice(start, start + 3);
+  if(!slice.length){ say('That is the end of the recents.'); return; }
+  const lines = slice.map(function(x, i){
+    const loc = (DATA[x.k] !== undefined) ? ', location ' + spell(DATA[x.k]) : '';
+    const ds = rowDus(x);
+    const tm = new Date(x.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    return (start + i + 1) + '. M A ' + spell(x.k) + loc + '. ' +
+           (ds.length ? 'D U ' + ds.map(spell).join(', ') : 'no D U') + '. ' + tm;
+  });
+  state.recentsCursor = start + slice.length;
+  say(lines.join('  '));
+}
+
+function speakReverse(q){
+  const hits = findDuHits(q);
+  if(!hits.length){ say('No D U ' + spell(q) + ' in recents.'); return; }
+  const x = hits[0];
+  const ds = rowDus(x);
+  let line = 'D U ' + spell(q) + ' is at M A ' + spell(x.k) +
+             ', location ' + spell(DATA[x.k]) + '.';
+  if(ds.length > 1) line += ' That delivery also has D U ' + ds.filter(function(v){ return v !== q; }).map(spell).join(', ') + '.';
+  if(hits.length > 1) line += ' ' + hits.length + ' entries match.';
+  say(line);
+  showReverse(q, x, hits);
+}
+
+function showReverse(q, x, hits){
+  state.key = x.k;
+  state.cd = DATA[x.k];
+  el.out.className = 'out ok';
+  el.cd.textContent = 'MA' + x.k;
+  el.cd.className = 'cd mid';
+  el.sub.textContent = 'DU ' + q + ' → location ' + DATA[x.k] + (hits.length > 1 ? '  ·  ' + hits.length + ' entries' : '');
+  el.chips.innerHTML = hits.slice(0, 5).map(function(v, i){
+    const t = new Date(v.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    return '<div class="chip" data-v="' + v.k + '">' + t + ' · ' + rowDus(v).join('/') + '</div>';
+  }).join('');
+  Array.prototype.forEach.call(el.chips.querySelectorAll('.chip'), function(c){
+    c.onclick = function(){ setInput(c.dataset.v); render(true); };
+  });
+  drawNoteArea(); drawDuArea();
+}
 
 /* ---------- location notes ---------- */
 const NOTES_KEY = 'cd.notes';
