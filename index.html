@@ -548,11 +548,25 @@ function render(spoken){
 }
 
 /* ---------- phrase handling ---------- */
+function normSpeech(s){
+  return String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+/* is this phrase something we just said ourselves? */
+function isEcho(flat){
+  const said = normSpeech(state.lastSpoken);
+  if(!said || !flat) return false;
+  if(said.indexOf(flat) !== -1) return true;
+  const a = said.replace(/\s/g, ''), b = flat.replace(/\s/g, '');
+  return b.length > 5 && a.indexOf(b) !== -1;
+}
+
 function handlePhrase(text){
   const t = String(text).toLowerCase().trim();
   if(!t) return;
   if(state.speaking) return;                     /* never react to our own voice */
-  if(Date.now() < state.suppressUntil) return;   /* echo window right after an answer */
+  const flatIn = normSpeech(t);
+  /* inside the echo window only drop real echoes, so rapid commands stay responsive */
+  if(Date.now() < state.suppressUntil && isEcho(flatIn)) return;
   const probe = parsePhrase(t);
   if(probe && probe === state.spokenKey && (Date.now() - state.spokenAt) < 5000){
     return;                                      /* heard our own announcement */
