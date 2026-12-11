@@ -1044,6 +1044,13 @@ function handlePhrase(text){
     return;
   }
 
+  /* "add DU" with no number -> open the sheet, microphone already live */
+  if(new RegExp('^(?:add|new|another|next)\\s+' + duWords + '$').test(flat)){
+    if(!duLive){ say('Look up an MA first.'); return; }
+    duOpen(state.key, true);
+    setStatus('DU sheet open — say the number');
+    return;
+  }
   const mDu = flat.match(new RegExp('^' + duWords + '\\s+(.+)$'));
   if(mDu){
     if(!duLive){ say('Look up an MA first.'); return; }
@@ -1584,13 +1591,13 @@ function drawDuArea(){
     area.innerHTML = '<div class="ducard"><span class="dl">DU</span><span class="dv"></span>' +
                      '<button class="de" id="duEditBtn">✎</button></div>';
     area.querySelector('.dv').textContent = shown;
-    document.getElementById('duEditBtn').onclick = function(){ duOpen(k); };
+    document.getElementById('duEditBtn').onclick = function(){ duOpen(k, false); };
   } else {
     area.innerHTML = '<button class="duadd ask" id="duAddArea">Which DU is at MA' + k +
                      '?  ＋ Add DU</button>';
   }
   const addBtn = document.getElementById('duAddArea');
-  if(addBtn) addBtn.onclick = function(){ duOpen(k); };
+  if(addBtn) addBtn.onclick = function(){ duOpen(k, true); };
 }
 
 function duDrawList(){
@@ -1606,13 +1613,42 @@ function duDrawList(){
   });
 }
 
-function duOpen(k){
+function duOpen(k, autoListen){
   if(!k) return;
   duKey = k;
   document.getElementById('duSub').textContent = 'MA' + k + '  ·  C D ' + DATA[k];
   document.getElementById('duInput').value = '';
   duDrawList();
   document.getElementById('duModal').classList.add('show');
+  if(autoListen) duListen();
+}
+
+/* say the number straight into the sheet: fills and adds in one go */
+function duListen(round){
+  const inp = document.getElementById('duInput');
+  if(!inp || !duKey) return;
+  if(!SR){ inp.focus(); setStatus('No voice here — type the DU'); return; }
+  round = round || 1;
+  const openAtStart = document.getElementById('duModal').classList.contains('show');
+  setStatus('Say the DU number');
+  listenOnce(function(txt){
+    const modalOpen = document.getElementById('duModal').classList.contains('show');
+    if(!modalOpen || !openAtStart){ dictDone = false; return; }
+    const v = String(txt || '').replace(/\D/g, '').slice(-6);
+    if(!v){
+      if(round < 3) setTimeout(function(){ duListen(round + 1); }, 400);
+      else setStatus('Didn’t catch a DU — tap the mic to try again');
+      return;
+    }
+    inp.value = v;
+    const added = duAddValue(duKey, v);
+    inp.value = '';
+    buzz('hit');
+    setStatus((added ? 'DU ' + v + ' added' : 'DU ' + v + ' is already there') + ' — say the next, or tap out');
+    if(round < 3) setTimeout(function(){
+      if(document.getElementById('duModal').classList.contains('show')) duListen(round + 1);
+    }, 1100);
+  });
 }
 function duClose(){
   document.getElementById('duModal').classList.remove('show');
@@ -1681,14 +1717,7 @@ document.getElementById('duDone').onclick = duClose;
 document.getElementById('duModal').addEventListener('click', function(e){
   if(e.target.id === 'duModal') duClose();
 });
-document.getElementById('duMic').onclick = function(){
-  listenOnce(function(txt){
-    const inp = document.getElementById('duInput');
-    inp.value = digitsFrom(txt);
-    inp.focus();
-    setStatus('“' + txt + '” — tap Add, or say it again');
-  });
-};
+document.getElementById('duMic').onclick = function(){ duListen(1); };
 document.getElementById('duAddBtn').onclick = function(){
   const inp = document.getElementById('duInput');
   const v = inp.value.replace(/\D/g, '');
