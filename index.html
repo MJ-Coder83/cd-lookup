@@ -433,6 +433,7 @@ function NativeSR(){
       const st = (pr && pr.speechRecognition) || 'prompt';
       if(st === 'denied'){ if(self.onerror) self.onerror({error:'not-allowed'}); return; }
       if(st === 'prompt'){ if(self.onerror) self.onerror({error:'prompt'}); return; }
+      try{ NP.SpeechRecognition.stop(); }catch(e){}
       return NP.SpeechRecognition.start({language:'en-GB', maxResults:1, partialResults:true, popup:false});
     }).then(function(res){
       if(!res) return;
@@ -885,9 +886,11 @@ function handlePhrase(text){
   if(state.speaking) return;                     /* never react to our own voice */
 
   /* wake word: with it on, nothing is acted on unless the phrase starts with it */
+  let viaGrace = false;
   if(state.wake){
     const w = matchWake(t);
     const inGrace = Date.now() < (state.wakeGraceUntil || 0);
+    viaGrace = (!w && inGrace);
     if(!w && !inGrace){
       const heard = normSpeech(t);
       if(/\b(stop|quiet|silence)\b/.test(heard)){ setListen(false); setStatus('Listening off'); }
@@ -906,7 +909,6 @@ function handlePhrase(text){
       }
       setStatus('“' + w.matched + '” → “' + t + '”');
     }
-    state.wakeGraceUntil = 0;
   }
 
   const flatIn = normSpeech(t);
@@ -996,7 +998,20 @@ function handlePhrase(text){
     if(/\b(listen|start|go)\b/.test(t)){ setListen(true); return; }
   }
   const digits = parsePhrase(t);
-  if(!digits){ setStatus('Didn’t catch a number — try “six oh four”'); return; }
+  if(!digits){
+    if(viaGrace) state.wakeGraceUntil = Date.now() + 8000;
+    setStatus('Didn’t catch a number — say it again');
+    return;
+  }
+  const tryKey = pad3(digits);
+  const looksValid = (DATA[tryKey] !== undefined) || findDuHits(tryKey).length > 0;
+  if(viaGrace && !looksValid){
+    /* a half-heard number ("six three") must not eat the window */
+    state.wakeGraceUntil = Date.now() + 8000;
+    setStatus('Heard “' + t + '” — say the whole number');
+    return;
+  }
+  state.wakeGraceUntil = 0;
   const now = Date.now();
   const same = (digits === el.input.value && now - (state.lastPhraseAt||0) < 1500);
   state.lastPhraseAt = now;
@@ -1070,11 +1085,12 @@ function startRec(){
         state.lastInterim = interimTxt.trim();
         /* engines that never emit a final result: treat a pause as end of phrase */
         if(interimTimer) clearTimeout(interimTimer);
+        const wait = (state.wake && Date.now() < (state.wakeGraceUntil || 0)) ? 1500 : 900;
         interimTimer = setTimeout(function(){
           const heard = state.lastInterim;
           state.lastInterim = '';
           if(heard) handlePhrase(heard);
-        }, 900);
+        }, wait);
       }
       if(finalTxt.trim()){
         if(interimTimer){ clearTimeout(interimTimer); interimTimer = null; }
